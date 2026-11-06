@@ -3,6 +3,58 @@
 Hard-won facts from the f2Mod development session.  These are the things that
 caused crashes or wasted hours when wrong.
 
+## frm_pid desync — patching proto_pid alone leaves stale art on screen, no error, no crash
+
+**What happened**: while hand-editing a custom map's wall pieces (patching
+an existing wall object's proto to a different variant, e.g. swapping wall
+style 198 for style 192), a quick patch script only overwrote `proto_pid`
+(map object header +44). The map loaded fine, `walk_map_objects` reported
+the correct new `proto` value for every patched tile, and a written-up
+"100% certain, verified against the file bytes" claim was made on that
+basis — and was **wrong**. The user visually confirmed the wall still
+looked like one repeated piece.
+
+**Root cause**: `frm_pid` (+32) and `proto_pid` (+44) are two SEPARATE
+fields. `frm_pid` is what the renderer actually draws; `proto_pid` only
+drives logical identity (blocking, name, script defaults, and — critically
+— what `walk_map_objects`'s `proto` field reads). Patching `proto_pid`
+alone changes what the object logically *is* without changing what gets
+*drawn*. Confirmed directly: dumped both fields for the broken wall and
+found `frm_pid` frozen at the SAME value for all 38 patched tiles (the old
+piece's art frame) while `proto_pid` correctly varied underneath it.
+
+**Why the "100% certain" data claim was wrong anyway**: the check that was
+run (`walk_map_objects` + printing `proto`) is a legitimate, reproducible
+query — but it was checking the wrong field for the question being asked
+("what does this look like"). A data-level claim is only as good as
+whether the field you're reading actually determines the thing you're
+claiming. This is a good example of a confidently-wrong data claim that
+looked exactly like a validated one until an independent check (the
+user's own eyes) caught it.
+
+**Fix / how to avoid this class of bug forever**: never write `proto_pid`
+to an existing object without also writing `frm_pid` in the same edit. Use
+`tools/map_objects.py`'s `set_object_proto()` for any future proto-swap
+patch — it writes both fields atomically from the same proto lookup. See
+the callout in `map-format.md`'s object-header table for the field-level
+detail.
+
+## Critter Proto Format (empirically verified)
+
+See full layout in `mcp/docs/critter-proto-format.md`.
+
+Key facts:
+- Common header is **44 bytes** (11 fields), NOT 32 or 36 bytes.
+- `base_stats[35]` start at **offset 48**, not 36. STAT order: ST,PE,EN,CH,IN,AG,LK,MaxHP,MaxAP,AC,UnarmedDmg,MeleeDmg,CarryWt,Sequence,HealRate,CritChance,CritHitMod,DT×7,DR×7,Radiation,Poison,Age,Gender.
+- `bonus_stats[35]` at offset 188. **Effective stat = base + bonus.** High-tier critters store most of their real values in bonus_stats (e.g. Pres. Bodyguard base HP=45, bonus HP=954, effective HP=999).
+- `skills[18]` at offset 328. Order: SmGuns,BigGuns,EnergyWpn,Unarmed,Melee,Throwing,FirstAid,Doctor,Sneak,Lockpick,Steal,Traps,Science,Repair,Pilot,Barter,Gambling,Outdoorsman.
+- `experience` at offset 404, `kill_type` at 408.
+- Verified: Sequence == 2×PE and MaxAP == 5 + AG//2 across multiple critters.
+- **inspect_proto tool does NOT work for critters** (it reads item protos only).
+- DR_EMP = 500 = engine "immune to EMP" sentinel, not a literal percentage.
+- Extraction script: `tools/extract_critter_stats.py`. Output: `tools/critter_stats.csv`.
+- Top 16 most dangerous generic critters: `F2Modding/dangerous-enemies-top16.md`.
+
 ## Crashes
 
 ### `#` comment in pro_item.msg → crash on map load
@@ -321,6 +373,40 @@ end
 
 Registration: `register_hook_proc(HOOK_ITEMDAMAGE, hs_itemdamage_proc)` in
 `game_loaded` block of any global script.
+
+---
+
+## NPC Naming
+
+### Two name layers
+
+| Layer | Source | Scope |
+|-------|--------|-------|
+| Proto name | `pro_crit.msg` entry at `TextID × 100` | All instances of that proto |
+| Script name | `scrname.msg` entry at the script's 0-based scripts.lst index | That specific scripted instance only |
+
+When a critter has a script attached, the engine shows the `scrname.msg` name
+instead of the proto name.  This is how all named vanilla NPCs (Sulik, Vic, etc.)
+get their individual names without needing unique protos.
+
+### Renaming a specific map instance (no proto clone needed)
+
+**Option A — static name via `scrname.msg`** (persistent, no code):
+Add an entry to `scrname.msg` at the line matching the script's 0-based
+scripts.lst index.  The engine picks it up automatically.
+
+**Option B — dynamic name via `set_scr_name`** (resets on map leave):
+```ssl
+procedure map_enter_p_proc begin
+  sfall_func1("set_scr_name", "My Custom Name");
+end
+```
+Must be called in `map_enter_p_proc` (not just `start`) because the name
+resets whenever the player leaves and re-enters the map.
+
+`set_scr_name` is called from within the critter's own script and affects that
+script instance's display name only.  The script must be listed in scripts.lst
+and assigned to the critter in the mapper.
 
 ---
 

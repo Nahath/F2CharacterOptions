@@ -1557,3 +1557,28 @@ lookup_name=Bess Dead
 map_name=rndbess
 music=07desert
 saved=No
+
+[Map 151]
+lookup_name=Experiment Tunnel Entrance
+map_name=EXPTNL
+music=13carvrn
+saved=Yes
+
+[Map 152]
+lookup_name=Exit Grid Test 2
+map_name=EXPTNL2
+music=13carvrn
+saved=Yes
+
+[Map 153]
+lookup_name=Exit Grid Test 3
+map_name=EXPTNL3
+music=13carvrn
+saved=Yes
+
+[Map 154]
+lookup_name=Enclave X
+map_name=EXPTNL4
+music=16follow
+ambient_sfx=electri1:15, electric:15, blank:70
+saved=Yes

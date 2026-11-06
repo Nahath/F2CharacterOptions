@@ -1,0 +1,484 @@
+file_num,internal_pid,name
+1,16777217,Hero Male
+2,16777218,Hero Female
+3,16777219,Villager
+4,16777220,Villager
+5,16777221,Radscorpion
+6,16777222,Radscorpion
+7,16777223,Deathclaw
+8,16777224,Deathclaw
+9,16777225,Dog
+10,16777226,Brahmin
+11,16777227,Rat
+12,16777228,Mantis
+13,16777229,Elder
+14,16777230,Hakunin
+15,16777231,Mynoc
+16,16777232,Spore Plant
+17,16777233,Cute Slave
+18,16777234,Handsome Slave
+19,16777235,Healthy Slave
+20,16777236,Healthy Slave
+21,16777237,Strong Slave
+22,16777238,Strong Slave
+23,16777239,Combat Slave
+24,16777240,Combat Slave
+25,16777241,Clever Slave
+26,16777242,Clever Slave
+27,16777243,Generic Slave
+28,16777244,Generic Slave
+29,16777245,Anna
+30,16777246,Tough Thug
+31,16777247,Tough Thug
+32,16777248,Melee Thug
+33,16777249,Melee Thug
+34,16777250,Agile Thug
+35,16777251,Agile Thug
+36,16777252,Gun Thug
+37,16777253,Gun Thug
+38,16777254,Big Gun Thug
+39,16777255,Big Gun Thug
+40,16777256,Tough Guard
+41,16777257,Tough Guard
+42,16777258,Melee Guard
+43,16777259,Melee Guard
+44,16777260,Agile Guard
+45,16777261,Agile Guard
+46,16777262,Gun Guard
+47,16777263,Gun Guard
+48,16777264,Big Gun Guard
+49,16777265,Big Gun Guard
+50,16777266,Orphan (Male)
+51,16777267,Orphan (Female)
+52,16777268,Child (Male)
+53,16777269,Child (Female)
+54,16777270,Loser
+55,16777271,Loser
+56,16777272,Bad Merchant
+57,16777273,Bad Merchant
+58,16777274,Average Merchant
+59,16777275,Average Merchant
+60,16777276,Master Trader
+61,16777277,Master Trader
+62,16777278,Vic
+63,16777279,Weak Peasant
+64,16777280,Weak Peasant
+65,16777281,Average Peasant
+66,16777282,Average Peasant
+67,16777283,Strong Peasant
+68,16777284,Strong Peasant
+69,16777285,Weak Melee Guard
+70,16777286,Weak Melee Guard
+71,16777287,Weak Gun Guard
+72,16777288,Weak Gun Guard
+73,16777289,Repair Bot
+74,16777290,Repair Bot Mark II
+75,16777291,Robobrain
+76,16777292,Floating Eye Bot
+77,16777293,Sentry Bot
+78,16777294,Sentry Bot Mark II
+79,16777295,Robobrain
+80,16777296,Little Gecko
+81,16777297,Tough Lil Gecko
+82,16777298,Wild Dog
+83,16777299,Golden Gecko
+84,16777300,Deathclaw
+85,16777301,Deathclaw Spawn
+86,16777302,Tough Golden Gecko
+87,16777303,Lynette
+88,16777304,Dr. Troy
+89,16777305,John Cassidy
+90,16777306,Gregory
+91,16777307,Citizen (Female)
+92,16777308,Citizen (Male)
+93,16777309,Up Class Citizen (F)
+94,16777310,Up Class Citizen (M)
+95,16777311,Trapper
+96,16777312,Trapper
+97,16777313,Sulik
+98,16777314,Maida Buckner
+99,16777315,Torr
+100,16777316,Lumpy
+101,16777317,Reactor Glowing One
+102,16777318,Reactor Ghoul
+103,16777319,Reactor Guard
+104,16777320,Zomak
+105,16777321,Skeeter
+106,16777322,The Brain
+107,16777323,Lenny
+108,16777324,Wooz
+109,16777325,Harold
+110,16777326,Mole Rat
+111,16777327,Greater Mole Rat
+112,16777328,Pig Rat
+113,16777329,Tough Pig Rat
+114,16777330,Weak Brahmin
+115,16777331,A.Pwr.Armor (don't use)
+116,16777332,Mutated Rat
+117,16777333,Mutated Mole Rat
+118,16777334,Mutated Pig Rat
+119,16777335,Super Mutant
+120,16777336,Powerful Mutant
+121,16777337,Melchoir
+122,16777338,Hero Andro (don't use)
+123,16777339,Hero Andro (don't use)
+124,16777340,Hero Male (don't use)
+125,16777341,Hero Female (don't use)
+126,16777342,Hero Male (don't use)
+127,16777343,Hero Female (don't use)
+128,16777344,Hero Male (don't use)
+129,16777345,Hero Female (don't use)
+130,16777346,Hero Male (don't use)
+131,16777347,Hero Female (don't use)
+132,16777348,Hero Male (don't use)
+133,16777349,Hero Female (don't use)
+134,16777350,Vault City Guard
+135,16777351,Vault City Guard
+136,16777352,Cyberdog
+137,16777353,NCR Guard
+138,16777354,NCR Guard
+139,16777355,NCR Melee Guard
+140,16777356,Slaver Guard
+141,16777357,Slaver Overseer
+142,16777358,Grand Master Trader
+143,16777359,Grand Master Trader
+144,16777360,Tandi
+145,16777361,Merc
+146,16777362,Ratch
+147,16777363,Skeeter
+148,16777364,Mikey
+149,16777365,NCR Bartender
+150,16777366,Shop Owner
+151,16777367,Gruthar
+152,16777368,Goris
+153,16777369,Molerat Fighter
+154,16777370,Molerat Fighter
+155,16777371,Molerat Fighter
+156,16777372,Molerat Fighter
+157,16777373,Molerat Fighter
+158,16777374,Molerat Fighter
+159,16777375,Generic Ghoul
+160,16777376,Myron
+161,16777377,Marcus
+162,16777378,Doc Jones
+163,16777379,Davin
+164,16777380,Miria
+165,16777381,Laddie
+166,16777382,Rondo
+167,16777383,Ranch Hand
+168,16777384,Ranch Hand
+169,16777385,Ranch Hand
+170,16777386,Bouncer
+171,16777387,Bouncer
+172,16777388,Weak Mr. Handy
+173,16777389,Generic Glowing One
+174,16777390,Dar
+175,16777391,Dalia
+176,16777392,Gordon
+177,16777393,test (don't use)
+178,16777394,Reactor Ghoul
+179,16777395,Generic Ghoul
+180,16777396,Matt
+181,16777397,B. Hunter Lead (1-6)
+182,16777398,Bounty Hunter (1-6)
+183,16777399,B. Hunter Lead (7-12)
+184,16777400,Bounty Hunter (7-12)
+185,16777401,Bounty Hunter (7-12)
+186,16777402,B. Hunter Lead (13-18)
+187,16777403,Bounty Hunter (13-18)
+188,16777404,Bounty Hunter (13-18)
+189,16777405,B. Hunter Lead (19-?)
+190,16777406,Bounty Hunter (19-?)
+191,16777407,Bess
+192,16777408,Balthas
+193,16777409,Grisham
+194,16777410,Phil
+195,16777411,Chicken
+196,16777412,Karl
+197,16777413,Jonny
+198,16777414,Jo
+199,16777415,Zeke
+200,16777416,Butcher
+201,16777417,Petey
+202,16777418,Primitive Hunter
+203,16777419,Primitive Hunter
+204,16777420,Cannibal
+205,16777421,Cannibal
+206,16777422,Holy Man
+207,16777423,Holy Woman
+208,16777424,Nomad- Low
+209,16777425,Nomad- Med
+210,16777426,Nomad- Low
+211,16777427,Nomad- Med
+212,16777428,Bandit
+213,16777429,Bandit
+214,16777430,Farmer
+215,16777431,Farmer
+216,16777432,Mantis
+217,16777433,Slaver
+218,16777434,Slaver
+219,16777435,Wild Brahmin
+220,16777436,Homesteader
+221,16777437,Homesteader
+222,16777438,Vault City Patrol
+223,16777439,Vault City Patrol
+224,16777440,Strong Slaver
+225,16777441,Strong Slaver
+226,16777442,Crazies
+227,16777443,Scavengers
+228,16777444,Glow Crazies
+229,16777445,Glow Scavengers
+230,16777446,Fisherman
+231,16777447,Fisherwoman
+232,16777448,Wilder
+233,16777449,Wilder
+234,16777450,Bootlegger
+235,16777451,Bootlegger
+236,16777452,Prospector
+237,16777453,Prospector
+238,16777454,Raider
+239,16777455,Raider
+240,16777456,Fire Gecko
+241,16777457,Tough Fire Gecko
+242,16777458,Alien
+243,16777459,Tough Alien
+244,16777460,Sm Tough Deathclaw
+245,16777461,Tough Deathclaw
+246,16777462,Floater
+247,16777463,Nasty Floater
+248,16777464,Centaur
+249,16777465,Mean Centaur
+250,16777466,Enclave Patrol
+251,16777467,Enclave Patrol
+252,16777468,Press Gang
+253,16777469,Press Gang
+254,16777470,Mercenary
+255,16777471,Mercenary
+256,16777472,Nightkin
+257,16777473,Tough Nightkin
+258,16777474,Tough Ghoul
+259,16777475,Mobster
+260,16777476,Yakuza
+261,16777477,NCR Ranger
+262,16777478,NCR Ranger
+263,16777479,Maurader
+264,16777480,Maurader
+265,16777481,Pretty Boy Lloyd
+266,16777482,Vorpal Rat
+267,16777483,Vault 13 Man
+268,16777484,Vault 13 Woman
+269,16777485,Bridge Guardian
+270,16777486,Mysterious Stranger
+271,16777487,Mysterious Stranger
+272,16777488,Hakeswill
+273,16777489,Big Jesus Mordino
+274,16777490,Dumar
+275,16777491,Mother Deathclaw
+276,16777492,The Dragon
+277,16777493,Lo Pan
+278,16777494,Hubologist
+279,16777495,Hubologist
+280,16777496,Mysterious Stranger
+281,16777497,Mysterious Stranger
+282,16777498,Mysterious Stranger
+283,16777499,Mysterious Stranger
+284,16777500,Mysterious Stranger
+285,16777501,Mysterious Stranger
+286,16777502,Mysterious Stranger
+287,16777503,Mysterious Stranger
+288,16777504,Pres. Bodyguard
+289,16777505,Deathclaw Egg
+290,16777506,Metzger
+291,16777507,Enclave Guard
+292,16777508,Enclave Guard
+293,16777509,President
+294,16777510,Vice President
+295,16777511,Technicion
+296,16777512,Badger
+297,16777513,Dr. Fung
+298,16777514,Kid
+299,16777515,Kid
+300,16777516,Gun Merchant
+301,16777517,Shi Lab Tech
+302,16777518,Shi Guard
+303,16777519,Shi Peasant
+304,16777520,Shi Peasant
+305,16777521,Lo Pan Peasant
+306,16777522,Lo Pan Peasant
+307,16777523,Dock Worker
+308,16777524,Shi Merchant
+309,16777525,Keeng Ra'at
+310,16777526,Sulik - Stage 1
+311,16777527,Sulik - Stage 2
+312,16777528,Sulik - Stage 3
+313,16777529,Sulik - Stage 4
+314,16777530,Sulik - Stage 5
+315,16777531,Sulik - Stage 6
+316,16777532,Lenny - Stage 1
+317,16777533,Lenny - Stage 2
+318,16777534,Lenny - Stage 3
+319,16777535,Goris - Stage 1
+320,16777536,Goris - Stage 2
+321,16777537,Goris - Stage 3
+322,16777538,Goris - Stage 4
+323,16777539,Goris - Stage 5
+324,16777540,Goris - Stage 6
+325,16777541,Myron - Stage 1
+326,16777542,Myron - Stage 2
+327,16777543,Myron - Stage 3
+328,16777544,Myron - Stage 4
+329,16777545,Marcus - Stage 1
+330,16777546,Marcus - Stage 2
+331,16777547,Marcus - Stage 3
+332,16777548,Marcus - Stage 4
+333,16777549,Marcus - Stage 5
+334,16777550,Cyberdog - Stage 1
+335,16777551,Cyberdog - Stage 2
+336,16777552,Cyberdog - Stage 3
+337,16777553,Cyberdog - Stage 4
+338,16777554,Cassidy - Stage 1
+339,16777555,Cassidy - Stage 2
+340,16777556,Cassidy - Stage 3
+341,16777557,Cassidy - Stage 4
+342,16777558,Dogmeat
+343,16777559,Dogmeat - Stage 1
+344,16777560,Dogmeat - Stage 2
+345,16777561,Dogmeat - Stage 3
+346,16777562,Dogmeat - Stage 4
+347,16777563,Dogmeat - Stage 5
+348,16777564,Dogmeat - Stage 6
+349,16777565,Robobrain - Stage 1
+350,16777566,Robobrain - Stage 2
+351,16777567,Robobrain - Stage 3
+352,16777568,Robobrain - Stage 4
+353,16777569,Robobrain - Stage 5
+354,16777570,Queen Alien
+355,16777571,Black Radscorpion
+356,16777572,Black Radscorpion
+357,16777573,Spud
+358,16777574,Mercenary Captain
+359,16777575,Mercenary
+360,16777576,Mercenary
+361,16777577,Shadow-Who-Walks
+362,16777578,Punk
+363,16777579,Punk
+364,16777580,Marc
+365,16777581,Dave H.
+366,16777582,Capt. A. Ron Meyers
+367,16777583,Chip
+368,16777584,AHS-9
+369,16777585,Hubologist Guard
+370,16777586,Hubologist Guard
+371,16777587,Juan
+372,16777588,Vikki
+373,16777589,Vic - Stage 1
+374,16777590,Vic - Stage 2
+375,16777591,Vic - Stage 3
+376,16777592,Vic - Stage 4
+377,16777593,Vic - Stage 5
+378,16777594,Vic - Stage 6
+379,16777595,RoboBrain - Chimp
+380,16777596,Robobrain - Abnormal
+381,16777597,Robobrain - Human
+382,16777598,Giant Ant
+383,16777599,Tough Giant Ant
+384,16777600,Pariah Dog
+385,16777601,Zurak
+386,16777602,Imbot
+387,16777603,Jimmy
+388,16777604,Wejungh
+389,16777605,Herb
+390,16777606,Loopal
+391,16777607,Jobe
+392,16777608,Smitty
+393,16777609,Rube
+394,16777610,Master Krall
+395,16777611,Ziggy
+396,16777612,Master Khung
+397,16777613,John Bishop
+398,16777614,Angela Bishop
+399,16777615,Mrs. Bishop
+400,16777616,Bishop's Guard 1
+401,16777617,Bishop's Guard 2
+402,16777618,Bishop's Thug 1
+403,16777619,Bishop's Thug 2
+404,16777620,Angry Brahmin
+405,16777621,Lil' Jesus
+406,16777622,Big Jesus
+407,16777623,Mordino Men 1
+408,16777624,Mordino Men 2
+409,16777625,Mordino Men 3
+410,16777626,Myron's Guard 1
+411,16777627,Myron's Guard 2
+412,16777628,Mr. Wright
+413,16777629,Mrs. Wright
+414,16777630,Chris Wright
+415,16777631,Keith Wright
+416,16777632,Wright Son 1
+417,16777633,Wright Son 2
+418,16777634,Wright Daughter 1
+419,16777635,Wright Daughter 2
+420,16777636,Mr. Salvatore
+421,16777637,Mason
+422,16777638,Salvatore Thug 1
+423,16777639,Salvatore Thug 2
+424,16777640,Generic Bartender 1
+425,16777641,Generic Bartender 2
+426,16777642,Generic Bartender 3
+427,16777643,Boxer 1
+428,16777644,Boxer 2
+429,16777645,Boxer 3
+430,16777646,Boxer 4
+431,16777647,Mike the Masticator
+432,16777648,Holyfeld
+433,16777649,McKneely
+434,16777650,Stuart Little
+435,16777651,Corsican Brothers
+436,16777652,Corsican Bitches
+437,16777653,Father Tully
+438,16777654,Casino Bouncer 1
+439,16777655,Casino Bouncer 2
+440,16777656,Casino Girl
+441,16777657,Drug Dealer/Pimp1
+442,16777658,Drug Dealer/Pimp2
+443,16777659,Drug Dealer/Pimp3
+444,16777660,Drug Dealer/Pimp4
+445,16777661,McGee
+446,16777662,Miss Kitty
+447,16777663,Generic Slut 1
+448,16777664,Generic Slut 2
+449,16777665,Jagged Jimmy J
+450,16777666,Renesco
+451,16777667,Scientist
+452,16777668,Eldridge
+453,16777669,Algernon
+454,16777670,Jules
+455,16777671,Bureaucrat 1
+456,16777672,Bureaucrat 2
+457,16777673,Trader 1
+458,16777674,Trader 2
+459,16777675,Guard 1
+460,16777676,Guard 2
+461,16777677,Guard 3
+462,16777678,Guard 4
+463,16777679,Soldier 1
+464,16777680,Soldier 2
+465,16777681,Soldier 3
+466,16777682,Soldier 4
+467,16777683,Sgt. Stark
+468,16777684,"""Doc"" Andrew"
+469,16777685,Bartender
+470,16777686,Gun Turret
+471,16777687,K-9 (base)
+472,16777688,K-9 (stage 1)
+473,16777689,K-9 (stage 2)
+474,16777690,K-9 (stage 3)
+475,16777691,K-9 (stage 4)
+476,16777692,Generic Cyberdog
+477,16777693,Wanamingo Egg
+478,16777694,Lo Pan Guard
+479,16777695,Marjorie
+480,16777696,Auto-Cannon
+481,16777697,Special Gecko Critter
+482,16777698,Grim Reaper
+483,16777699,Frank Horrigan

@@ -10,8 +10,12 @@ import json
 import os
 import struct
 import subprocess
+import sys
 import zlib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+import map_objects as _mapobj
 
 try:
     from rank_bm25 import BM25Okapi
@@ -355,6 +359,85 @@ def verify_f2mod() -> str:
     else:
         lines.append("\nscripts.lst: NOT FOUND")
 
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def list_map_objects(map_name: str, type_filter: str = "", proto_id: int = 0, sort_by: str = "") -> str:
+    """
+    Walk a .MAP file's full objects section (critters, walls, items, scenery,
+    misc) and return every matching object with its tile number, row/col grid
+    position, and screen-relative X/Y position -- the same projection BIS
+    Mapper and the game use to render the map. This answers spatial questions
+    like "which critter is furthest left/right/top/bottom" or "what's at tile
+    N" without needing a screenshot.
+
+    The walker is self-validating: it must consume exactly the file's own
+    declared object count and land within a few bytes of EOF, or it raises
+    an error rather than returning a misaligned/garbage listing.
+
+    map_name:    map filename without extension (e.g. 'EXPTNL2'), resolved
+                 under <game_root>\\data\\maps\\<NAME>.MAP (case-insensitive
+                 match attempted).
+    type_filter: 'item', 'critter', 'scenery', 'wall', 'misc', or '' for all.
+    proto_id:    if nonzero, only show objects using this proto (file number,
+                 e.g. 477 for the turret critter on EXPTNL2).
+    sort_by:     'left', 'right', 'top', 'bottom' to sort by on-screen
+                 position (see orientation note below); '' sorts by tile
+                 number.
+
+    Screen orientation (derived from fallout2-ce's tileToScreenXY):
+    increasing ROW moves right+down; increasing COL moves left+down. The
+    map renders as a diamond: the "top" corner is (row=0,col=0), the "left"
+    corner is (row=0,col=max). So "furthest left" = minimum screenX,
+    "topmost" = minimum screenY, etc.
+    """
+    maps_dir = GAME_ROOT / "data" / "maps"
+    candidates = [maps_dir / f"{map_name}.MAP", maps_dir / f"{map_name}.map",
+                  maps_dir / f"{map_name.upper()}.MAP"]
+    map_path = next((c for c in candidates if c.exists()), None)
+    if map_path is None:
+        return f"Map not found. Tried: {', '.join(str(c) for c in candidates)}"
+
+    try:
+        objs = _mapobj.walk_map_objects(map_path)
+    except AssertionError as e:
+        return f"Objects-section walk failed (map may not be single-elevation, or is corrupt): {e}"
+
+    type_names = _mapobj.TYPE_NAMES
+    if type_filter:
+        wanted = {v: k for k, v in type_names.items()}.get(type_filter)
+        if wanted is None:
+            return f"Unknown type_filter '{type_filter}'. Use: {', '.join(type_names.values())}"
+        objs = [o for o in objs if o["ptype"] == wanted]
+    if proto_id:
+        objs = [o for o in objs if o["proto"] == proto_id]
+
+    if not objs:
+        return "No matching objects."
+
+    rows = []
+    for o in objs:
+        r, c = _mapobj.tile_to_row_col(o["tile"])
+        sx, sy = _mapobj.tile_to_screen_xy(o["tile"])
+        rows.append((o, r, c, sx, sy))
+
+    if sort_by == "left":
+        rows.sort(key=lambda x: x[3])
+    elif sort_by == "right":
+        rows.sort(key=lambda x: -x[3])
+    elif sort_by == "top":
+        rows.sort(key=lambda x: x[4])
+    elif sort_by == "bottom":
+        rows.sort(key=lambda x: -x[4])
+    else:
+        rows.sort(key=lambda x: x[0]["tile"])
+
+    lines = [f"{map_path.name} — {len(rows)} matching object(s) of {len(objs)} total walked"]
+    lines.append(f"{'type':8s} {'proto':>6s} {'tile':>6s} {'row':>4s} {'col':>4s} {'screenX':>8s} {'screenY':>8s}")
+    for o, r, c, sx, sy in rows:
+        tname = type_names.get(o["ptype"], f"?{o['ptype']}")
+        lines.append(f"{tname:8s} {o['proto']:6d} {o['tile']:6d} {r:4d} {c:4d} {sx:8d} {sy:8d}")
     return "\n".join(lines)
 
 

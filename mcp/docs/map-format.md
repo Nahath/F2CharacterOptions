@@ -64,7 +64,7 @@ the parent's `inv_count` field.
 | +20    | sy           | Sub-tile screen y. |
 | +24    | frame        | Current animation frame. |
 | +28    | orientation  | Facing (0–5). |
-| +32    | frm_pid      | Ground-art FID.  For items read from proto at offset 8. |
+| +32    | frm_pid      | Ground-art FID.  For items read from proto at offset 8.  **This is what actually gets rendered** — see the callout below. |
 | +36    | flags        | 0x00000008 = in-inventory.  0xA0000008 = in-inventory + extra bits. |
 | +40    | elevation    | 0, 1, or 2. |
 | +44    | proto_pid    | Proto ID — **file number** (e.g. 14 → `00000014.pro`). NOT the internal PID from offset 0 of the .pro file. See proto-format.md. |
@@ -79,6 +79,34 @@ the parent's `inv_count` field.
 | +80    | unk10        | |
 | +84    | unk11        | |
 
+> ## ⚠️ `frm_pid` (+32) and `proto_pid` (+44) must ALWAYS be changed together
+>
+> **This is what actually got rendered wrong in a real, shipped bug** (see
+> `debugging-facts.md` "frm_pid desync"). The two fields serve different
+> purposes and the engine/mapper does not cross-check them:
+> - `proto_pid` (+44) is the object's **logical identity** — which .pro
+>   file governs its name, blocking, stats, script defaults, etc.
+> - `frm_pid` (+32) is the **actual art frame drawn on screen**, read
+>   independently from the proto at proto-file offset 8.
+>
+> If you repoint an EXISTING object to a different proto/variant (e.g.
+> swapping which wall or scenery piece sits at a tile) by only overwriting
+> `proto_pid`, the object will silently keep rendering its OLD art forever
+> — nothing errors, nothing crashes, `walk_map_objects` will even report
+> the "correct" new `proto` field, because that field only reads
+> `proto_pid`. The only way to catch this from data alone is to also
+> separately dump and check `frm_pid` at +32 (see `map_objects.py`'s
+> `set_object_proto()` in `tools/map_objects.py`, which was added for this
+> exact reason — use it, or replicate both writes, for ANY patch that
+> changes an existing object's proto). A screenshot will look wrong; a
+> naive "did the proto field update?" data check will look right and be
+> wrong.
+>
+> `flags` (+36) conventions are kind-specific and are a SEPARATE concern
+> from this bug — walls copy the proto's raw flags verbatim (established
+> convention, confirmed safe), but items/critters must NOT copy raw proto
+> flags (see `inventory-editing.md`). Don't conflate the two rules.
+
 After the 88-byte header: **type-specific extra bytes** (determined by the
 item's subtype from its proto):
 
@@ -92,7 +120,205 @@ item's subtype from its proto):
 | 5 Misc      | 4  | |
 | 6 Key       | 4  | |
 
-Critter objects have 40 extra bytes.
+Critter objects have 40 extra bytes (total critter object = 128 bytes).
+
+---
+
+## Critter object extra bytes (offsets +88 to +127, verified against EXPTNL.MAP)
+
+Cross-checked against fodev.net's MAP File Format spec, then verified empirically
+by decoding all 11 real critter placements in `EXPTNL.MAP` and confirming
+`hit_points` exactly matches each proto's effective MaxHP from `critter-proto-format.md`
+(Sentry Bot Mark II fn=78 → 120 HP, Enclave Guard fn=291/292 → 200 HP, Enclave Patrol
+fn=251 → 150 HP — all matched exactly).
+
+| Offset | Field            | Notes |
+|--------|------------------|-------|
+| +88    | damage_last_turn | 0 for undamaged critters |
+| +92    | maneuver         | 0 observed on all placements |
+| +96    | ap               | current action points (roughly proto MaxAP) |
+| +100   | results          | 0 observed on all placements |
+| +104   | ai_packet        | AI package number from AI.TXT; **overrides proto's AI_packet** |
+| +108   | team             | 1 = hostile enemy team on all observed placements |
+| +112   | who_hit_me_cid   | -1 (0xFFFFFFFF) = no current target |
+| +116   | hit_points       | current HP; set equal to effective MaxHP for a fresh, undamaged critter |
+| +120   | radiation        | 0 |
+| +124   | poison           | 0 |
+
+**Recipe — adding an unscripted hostile critter (reuse an existing proto):**
+1. Pick an existing critter object of the desired proto already on the map (or a similar one) and copy its full 128 bytes verbatim as a template — this guarantees valid `ai_packet`/`team`/`flags`/`fid` without guessing.
+2. Change only: `ObjID` (unique — scan existing max and +1), `tile` (target placement), `x`/`y`/`sx`/`sy` (0 unless a pixel nudge is wanted), `orientation`.
+3. Leave `sid`/`script_index` at `0xFFFFFFFF` (unscripted — uses proto's default AI/combat behavior only).
+4. Set `hit_points` (+116) to the proto's effective MaxHP if not copying a full-health template.
+5. Insert the 128-byte block within the correct elevation's contiguous object run (append at the true end of that elevation's objects is safest), then increment `total` and the matching `e{elevation}` count by 1 in the objects-section header.
+
+**Scripted critter placements** (e.g. named NPCs) additionally set `sid` to
+`(4 << 24) | map_local_script_index` (type 4 = critter script) and `script_index`
+to the **global scripts.lst index** of the attached `.int`. Confirmed example:
+`EXPTNL.MAP` object at tile 17889 (proto 292, Enclave Guard) has
+`sid=0x04000001`, `script_index=1305` — this is the Sargeant NPC
+(`npcSargt.int`, scripts.lst index 1305) from the key-card-door session.
+
+## Scripts Section format — CONFIRMED (via A/B test adding one scripted critter)
+
+Verified by diffing `EXPTNL3_prescript.map` (0 scripts of any type) against
+`EXPTNL3.map` after the user placed one new critter and attached an existing
+script (`FCLoGrd.int`, scripts.lst index 1150, "Lo Pan Guard") to it via the
+mapper's instance-edit dialog.
+
+**Section header** — immediately follows tile data, 20 bytes, 5 `uint32`
+counts in this order: `System(0), Spatial(1), Timed(2), Item(3), Critter(4)`.
+When all five are 0, the objects-section header begins immediately after
+(no records, no extents, no padding at all). Confirmed for EXPTNL3 at
+absolute offset 40236 (right after 1 elevation × 10000 tiles × 4 bytes of
+tile data, with 0 global/local vars): `(0,0,0,0,0)` before → `(0,0,0,0,1)`
+after (Critter count 0→1).
+
+**Record size confirmed: 64 bytes (0x40) for Critter type**, matching
+fodev.net. Layout (offsets relative to record start):
+
+| Offset | Field | Confirmed value / meaning |
+|--------|-------|----------------------------|
+| +0  | sid | `(4<<24) \| local_index` — matches the object's own `sid` exactly |
+| +4  | next | `0xFFFFFFFF` (end of list) when this is the only/last record |
+| +8  | flags | `0` observed (critter type has no type-specific fields between `next` and the generic tail — spatial/timed do, critter doesn't) |
+| +12 | **script_index** | **matches the object's own `script_index` field exactly, and matches the target script's scripts.lst line number exactly** (1150 in both places) |
+| +16 | program | `0` on disk (resolved to a runtime pointer at load time) |
+| +20 | **owner_id** | **matches the critter object's own `ObjID` exactly** (18 in both places) |
+| +24 | local_vars_offset | `0xFFFFFFFF` (-1) on disk, not yet allocated |
+| +28 | **local_vars_count** | **matches the script's declared `local_vars=N` in scripts.lst exactly** (9 for FCLoGrd.int, confirmed against the scripts.lst comment) |
+| +32 | return_value | `0` |
+| +36 | action | `0` |
+| +40 | fixed_param | `0` |
+| +44 | action_being_used | `0xFFFFFFFF` (-1) |
+| +48 | script_overrides | `0` |
+| +52 | field_48 | `0` |
+| +56 | how_much | `0` |
+| +60 | field_50 | `0` |
+
+Three fields were **exactly cross-validated** against independent sources
+(the object's own header fields, and the scripts.lst comment for the
+attached script), which is strong confirmation this layout is correct, not
+coincidental.
+
+**Critter-script local index starts at 1, not 0**, on both maps observed
+(EXPTNL.MAP's Sargeant and EXPTNL3's new test critter both got
+`sid=0x04000001`). Index 0 appears to be a reserved/unused sentinel.
+
+**Extent allocation:** going from 0 → 1 Critter-script records did **not**
+allocate exactly one 64-byte record. It allocated a full **16-slot extent
+(1024 bytes)**, wrote the real record into slot 0, and appended an **8-byte
+trailer** (`0x00000001, 0x00000000` observed) before the objects-section
+header — total Scripts Section growth = 1032 bytes, matching the file's
+total +1160 byte delta exactly once the critter object's own +128 bytes are
+subtracted. **The 15 unused slots in the extent were NOT zeroed** — they
+contained non-zero leftover/uninitialized bytes, so slot content cannot be
+used to detect "how many records are valid"; only the section-header count
+(and presumably the engine reading exactly `count` records sequentially
+from extent start) determines that. The 8-byte trailer's exact meaning is
+unconfirmed (candidates: extent count, next-extent pointer) but its value
+should simply be replicated as observed for a first-extent allocation.
+
+**Still open / lower priority:** what happens when a *second* scripted
+critter is added on the same map (does it reuse slot 1 of the existing
+extent, or trigger new allocation logic?) — not yet tested. The 8-byte
+trailer's precise semantics also remain unconfirmed. Neither blocks adding
+one new scripted critter to a map that currently has zero critter scripts,
+which is now a fully specified, replicable operation.
+
+**Gap closed — see `mcp/docs/map-geometry.md`.** A fully-validating sequential
+walk (not a heuristic scan) is now implemented in `tools/map_objects.py`,
+with item/scenery subtype extra-byte sizes fully resolved via the proto's own
+subtype field (offset `0x20`). It also corrects a latent bug: for a
+single-elevation map, the objects-section header is only `(total, e0)` = 8
+bytes, not the previously-assumed `(total, e0, e1, e2)` = 16 bytes — objects
+actually start at `header_off + 8`. `tools/add_map_critter.py`'s critter
+scanner still works despite this because it dword-scans with a content
+sentinel rather than striding by record size, but don't reuse its `+16`
+offset assumption for anything else. See map-geometry.md for the full
+writeup, verified against a 307/307-object clean walk of EXPTNL2.MAP.
+`tools/list_map_protos.py`'s PID-frequency scan can also **false-positive**:
+it reported 4× "Average Peasant" (proto 66) and 7× "Weak Gun Guard" (proto 71)
+on EXPTNL.MAP that do not correspond to real critter objects (verified by a
+strict structural scan requiring `flags==0x20000000`, the critter sentinel —
+only 11 genuine critters exist: 4× Sentry Bot Mark II, 1× Enclave Guard (291),
+5× Enclave Guard variant (292), 1× Enclave Patrol). Coincidental 4-byte PID
+matches inside unrelated item/scenery data are the likely cause. Treat
+frequency-scan tools as a rough guide, not ground truth, until cross-checked.
+
+---
+
+## A/B confirmation from real mapper edits (EXPTNL2, EXPTNL3)
+
+The user placed one new critter in BIS mapper on two maps and kept pre-edit
+backups (`EXPTNL2_before.map`, `EXPTNL3_before.map`), giving a controlled
+before/after diff. This **fully confirms** the critter recipe above:
+
+- **File size delta was exactly +128 bytes** in both cases — a single critter
+  insertion touches nothing else of variable size (no scripts-section growth,
+  since both new critters are unscripted).
+- **New object fields exactly matched the proto defaults**, with no guessing
+  required: EXPTNL2's new critter (proto 249) got `flags=0x20000800`,
+  `ai_packet=10`, `team=1`, `hit_points=175`, `ap=10` — identical to the 6
+  pre-existing proto-249 instances on that map. EXPTNL3's new critter (proto
+  119, Super Mutant) got `flags=0x20000000`, `ai_packet=47`, `team=1`,
+  `hit_points=100`, `ap=9` — the vanilla default critter flags, since it was
+  the first critter ever placed on that map (no sibling to inherit from).
+  Confirms: **flags/ai_packet/team/hit_points come from the proto, not from
+  any encoding decision made at placement time** — cloning or letting the
+  mapper place a fresh instance of a proto already gets this right.
+- **`sid`/`script_index` were `0xFFFFFFFF`/`0xFFFFFFFF`** on both new critters —
+  confirms unscripted placement needs no Scripts Section changes at all.
+- **Insertion position is tile-sorted, not appended at the end.** EXPTNL2's 6
+  proto-249 critters are stored in ascending-tile order (12502, 12518, 13512,
+  13700, **15303 [new]**, 15318, 15911) — the mapper spliced the new object
+  into sorted position within its object run, not at the tail. Recommend
+  preserving tile-ascending order within an elevation when hand-inserting, to
+  match the format's evident convention (not confirmed as a hard engine
+  requirement, but cheap to respect).
+- **`ObjID` is NOT globally unique on a map.** EXPTNL2's new critter got
+  `ObjID=14`, which is *already in use* by a different, unrelated critter
+  (proto 243, tile 16519) elsewhere on the same map. The earlier assumption
+  in this doc ("ObjID: Unique per-map ID") is **wrong** — or at least not
+  enforced by the mapper. `cid` (offset +48, combat id) stayed `0xFFFFFFFF`
+  on the new object either way, so per-map ObjID collisions did not visibly
+  break anything in this test. Treat ObjID uniqueness as unconfirmed-necessary
+  rather than required, but there's no cost to keeping new IDs unique anyway.
+- **Objects-section total-count field: CONFIRMED at absolute offset 40256.**
+  A third A/B test (adding one scenery object, a Wooden Table, to a map that
+  already had a critter) settled this. The dword at 40256 incremented by
+  exactly +1 in **all three** independent single-object-add tests so far,
+  regardless of object type:
+  | Test | Object added | Field @40256 |
+  |---|---|---|
+  | EXPTNL2 | critter (proto 249) | 276 → 277 |
+  | EXPTNL3 | critter (proto 119) | 306 → 307 |
+  | EXPTNL3 | scenery (Wooden Table, proto 4) | 307 → 308 |
+
+  The dword immediately after it (offset 40260) exactly mirrors the total in
+  every sample observed so far (e.g. 307/307, 308/308) — consistent with it
+  being the elevation-0 object count on maps where every object lives on
+  elevation 0 (all EXPTNL maps observed so far are single-elevation). The two
+  dwords after that (offsets 40264, 40268 — large, constant values like 426
+  and 10886) do not move in any of these tests and their role is still
+  unknown; they are very unlikely to be e1/e2 object counts (10886 objects on
+  one elevation of a small map is implausible) and are more likely unrelated
+  header/bookkeeping fields. **Practical rule for hand-inserting an object:**
+  increment the dwords at both 40256 (total) and 40260 (elevation-0 count,
+  for maps where the object is added to elevation 0) by 1; leave 40264/40268
+  untouched.
+
+  **Methodological note that caused a false alarm along the way:** the first
+  attempt at this test appeared to show a confusing +2/+128-byte discrepancy.
+  The cause was a mismatched baseline, not a format issue — `EXPTNL3_before2.map`
+  had been saved from the mapper session that still had the previously-added
+  critter loaded (i.e. derived from `EXPTNL3.map`), not from the older,
+  critter-less `EXPTNL3_before.map` that was assumed to be its parent. Diffing
+  against the correct parent (`EXPTNL3.map`) resolved cleanly to a single
+  88-byte insertion with no surprises. **Always verify which saved file is the
+  true "before" for a given "after" before trusting a diff** — file timestamps
+  and a quick object-set comparison (added/removed) will reveal a
+  baseline mismatch immediately, as it did here.
 
 ---
 

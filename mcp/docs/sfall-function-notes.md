@@ -41,7 +41,7 @@ The **type** value in the weapon knockback functions can be 0 or 1. If 0, the va
 
 The `get_sfall_global` and `set_sfall_global` functions require an 8 characters long case sensitive string for the variable name. The variables behave the same as normal Fallout globals, except that they don't have to be declared beforehand in **vault13.gam**. Trying to get a variable which hasn't been set will always return 0. These functions are intended for use when a patch to a mod requires the addition of a new global variable, a case which would otherwise require the player to start a new game.
 
-The `set_pickpocket_max` and `set_hit_chance_max` affect all critters rather than just the player and can set the maximum in range from 0 to 999.
+The `set_pickpocket_max` and `set_hit_chance_max` affect all critters rather than just the player and can set the maximum in the range of 0 to 999.
 
 The `set_skill_max` can't be used to increase the skill cap above 300. The `set_perk_level_mod` sets a modifier between +25 and -25 that is added/subtracted from the player's level for the purposes of deciding which perks can be chosen.
 
@@ -66,7 +66,7 @@ The `get_proto_data` and `set_proto_data` are used to manipulate the in memory c
 The `list_xxx` functions can be used to loop over all items on a map. `list_begin` takes an argument telling sfall what you want to list (defined in **sfall.h**). It returns a list pointer, which you iterate through with `list_next`. Finally, when you've finished with the list use `list_end` on it. Not calling `list_end` will result in a memory leak. Alternatively, use `list_as_array` to get the whole list at once as a temp array variable, which can be looped over using `len_array` and which you don't need to remember to free afterwards.
 
 The `play_sfall_sound` and `stop_sfall_sound` are used to play **mp3/wav/wma** files. The path given is relative to the Fallout folder. Specify mode as 1 to loop the file continuously, 2 to replace the current background game music with playing the specified file in loop mode, or 0 to play the file once. If you don't wish to loop, `play_sfall_sound` returns 0. If you do loop, it returns an ID which can be passed back to `stop_sfall_sound` when you want to stop the effect. All sounds effects will be stopped on game reload, looping or not. These functions do not require **AllowDShowSound** to be set to 1 in **ddraw.ini**.
-Starting from sfall 4.2.8/3.8.28, you can pass a value in the **mode** argument for a reduced sound volume. To set the volume, you need to convert the number to hexadecimal and use the argument format `0xZZZZ000Y`, where `ZZZZ` is the volume reduction value in range from 0 to 32767 (the value 32767 is muted), and `Y` is the playback mode.
+Starting from sfall 4.2.8/3.8.28, you can pass a value in the **mode** argument for a reduced sound volume. To set the volume, you need to convert the number to hexadecimal and use the argument format `0xZZZZ000Y`, where `ZZZZ` is the volume reduction value in the range of 0 to 32767 (the value 32767 is mute), and `Y` is the playback mode.
 
 Arrays are created and manipulated with the `xxx_array` functions. An array must first be created with `create_array` or `temp_array`, specifying how many data elements the array can hold. You can store any of ints, floats and strings in an array, and can mix all 3 in a single array. The ID returned by `create_array` or `temp_array` can then be used with the other array functions. Arrays are shared between all scripts. (i.e. you can call `create_array` from one script, and then use the returned ID from another script.) They are also saved across savegames. Arrays created with `temp_array` will be automatically freed at the end of the frame. These functions are safe, in that supplying a bad ID or trying to access out of range elements will not crash the script. `create_array` is the only function that returns a permanent array, all other functions which return arrays (`string_split`, `list_as_array`, etc,) all return temp arrays. You can use `fix_array` to make a temp array permanent.\
 __NOTE:__ refer to **arrays.md** for detailed description of the array behavior and function usage.
@@ -119,7 +119,8 @@ FUNCTION REFERENCE
 -----
 #### `void inc_npc_level(int pid/string name)`
 - Takes a party member PID or an NPC name (deprecated, for compatibility with sfall 4.1.5/3.8.15 or earlier) as an argument. The NPC must be in your party.
-- This function ignores player level requirements and the minimum 3 player level delay between NPC level gains. It also ignores the random element, regardless of sfall's **NPCAutoLevel** or **PartyMemberNonRandomLevelUp** setting.
+- This function ignores the player's minimum level and the required number of level-ups between NPC level gains. It also ignores the random element, regardless of sfall's **NPCAutoLevel** or **PartyMemberNonRandomLevelUp** setting.
+- Starting from sfall 4.5/3.8.50, the maximum possible NPC level is 10.
 
 -----
 #### `int get_npc_level(int pid/string name)`
@@ -172,7 +173,7 @@ FUNCTION REFERENCE
 
 -----
 #### `int get_light_level`
-- Ambient light level in range 0..65536
+- Returns ambient light level in the range of 0 to 65536.
 - The value returned by `get_light_level` may not exactly match that set by `set_light_level`, as `set_light_level` applies modifiers from the night vision perk.
 
 -----
@@ -181,19 +182,20 @@ FUNCTION REFERENCE
 - This function works in addition to the **WorldMapTimeMod** setting in **ddraw.ini** and the Pathfinder perk, rather than overriding it, so calling `set_map_time_multi(0.5)` when the player has 2 levels of pathfinder would result in time passing at 25% the normal speed on the world map.
 
 -----
-#### `void remove_script(object obj)`
-- Accepts a pointer to an object and will remove the script from that object.
+#### `int get_script(object obj)`
+- Accepts a pointer to an object and returns its `scriptID` (line number in **scripts.lst**), or 0 if the object is unscripted.
+- Returns -1 on argument error.
 
 -----
 #### `void set_script(object obj, int scriptID)`
-- Accepts a pointer to an object and **scriptID**, and applies the given script to an object (scriptID accepts the same values as `create_object_sid`)
-- If used on an object that is already scripted, it will remove the existing script first; you cannot have multiple scripts attached to a single object. Calling `set_script` on `self_obj` will have all sorts of wacky side effects, and should be avoided.
-- If you add `0x80000000` to the SID when calling `set_script`, `map_enter_p_proc` will be SKIPPED. The `start` proc will always be run.
+- Accepts a pointer to an object and **scriptID**, and applies the given script to an object (**scriptID** accepts the same values as `create_object_sid`)
+- If used on an object that is already scripted, it will remove the existing script first; you cannot have multiple scripts attached to a single object.
+- Calling `set_script` on `self_obj` will have all sorts of wacky side effects, and should be avoided.
+- If you add `0x80000000` to the **scriptID** when calling `set_script`, `map_enter_p_proc` will be SKIPPED. The `start` proc will always be run.
 
 -----
-#### `int get_script(object obj)`
-- Accepts a pointer to an object and returns its scriptID (line number in **scripts.lst**), or 0 if the object is unscripted.
-- Returns -1 on argument error.
+#### `void remove_script(object obj)`
+- Accepts a pointer to an object and will remove the script from that object.
 
 -----
 #### `void set_self(object setObj)`
@@ -245,11 +247,11 @@ FUNCTION REFERENCE
 
 -----
 #### `int get_tile_ground_fid(int tileNum, int elevation)`
-- Returns FID of a ground tile at given tile number and elevation.
+- Returns FID of a ground tile at the given tile number and elevation.
 
 -----
 #### `int get_tile_roof_fid(int tileNum, int elevation)`
-- Returns FID of a roof tile at given tile number and elevation. Note that FID of 1 is used when there is no actual roof.
+- Returns FID of a roof tile at the given tile number and elevation. Note that FID of 1 is used when there is no actual roof.
 
 -----
 #### `void reg_anim_combat_check(int enable)`
@@ -274,12 +276,13 @@ FUNCTION REFERENCE
 - Should work like `art_change_fid_num` but in `reg_anim` sequence.
 
 -----
-#### `void reg_anim_take_out(object obj, holdFrameID, int delay)`
-- Plays "take out weapon" animation for given **holdFrameID**. It is not required to have such weapon in critter's inventory.
+#### `void reg_anim_take_out(object obj, int weaponCode, int delay)`
+- Plays "take out weapon" animation for the given `weaponCode` (see `WPN_ANIM_*` constants in **define_extra.h**).
+- It is not required for the critter to have this type of weapon in its inventory.
 
 -----
 #### `void reg_anim_turn_towards(object obj, int/object tile/target, int delay)`
-- Makes object change its direction to face given tile number or target object.
+- Makes object change its direction to face the given tile number or target object.
 
 -----
 #### `void reg_anim_callback(procedure proc)`
@@ -348,7 +351,7 @@ FUNCTION REFERENCE
 
 -----
 #### `string sprintf(string format, any value)`
-- Formats given value using standard syntax of C `printf` function (google "printf" for format details). However, it is limited to formatting only 1 value.
+- Formats the given value using standard syntax of C `printf` function (google "printf" for format details). However, it is limited to formatting only 1 value.
 - Can be used to get character by ASCII code (`%c`).
 
 -----
@@ -357,7 +360,7 @@ FUNCTION REFERENCE
 
 -----
 #### `int charcode(string text)`
-- Returns ASCII code for the first character in given string.
+- Returns ASCII code for the first character in the given string.
 
 -----
 #### `div` operator (unsigned integer division)
@@ -414,7 +417,7 @@ FUNCTION REFERENCE
 
 -----
 #### `void register_hook_proc(int hookID, procedure proc)`
-- Works just like `register_hook`, but allows to specify which procedure to use for given hook script (instead of `start`).
+- Works just like `register_hook`, but allows to specify which procedure to use for the given hook script (instead of `start`).
 - Use zero (0) as second argument to unregister hook script from current global script.
 - Only use in global scripts.
 - Second argument should be passed just like you pass procedures to functions like `gsay_option`, `giq_option`, etc. (name without quotes).
@@ -439,21 +442,21 @@ FUNCTION REFERENCE
 
 -----
 #### `int tile_light(int elevation, int tileNum)`
-- Returns light intensity at the given tile in range from 0 to 65536.
+- Returns light intensity at the given tile in the range of 0 to 65536.
 
 -----
 #### `object obj_blocking_line(object objFrom, int tileTo, int blockingType)`
-- Returns first object which blocks direct linear path from objFrom to tileTo using selected blocking function (see `BLOCKING_TYPE_*` constants in **sfall.h**).
+- Returns the first object which blocks direct linear path from `objFrom` to `tileTo` using selected blocking function (see `BLOCKING_TYPE_*` constants in **sfall.h**).
 - If path is clear (no blocker was encountered by selected function) - returns 0.
 - `objFrom` is always excluded from calculations, but is required to be a valid object.
 
 -----
 #### `object obj_blocking_tile(int tileNum, int elevation, int blockingType)`
-- Returns first object blocking given tile using given blocking function or 0 if tile is clear.
+- Returns the first object blocking the given tile using the given blocking function, or 0 if the tile is clear.
 
 -----
 #### `array tile_get_objs(int tileNum, int elevation)`
-- Returns an array of all objects at given tile.
+- Returns an array of all objects at the given tile.
 - It will include any hidden, dead or system objects (like cursor), so make sure to check properly when iterating.
 
 -----
@@ -462,17 +465,17 @@ FUNCTION REFERENCE
 
 -----
 #### `array path_find_to(object objFrom, int tileTo, int blockingType)`
-- Returns the shortest path to a given tile using given blocking function as an array of tile directions (0..5) to move on each step.
+- Returns the shortest path to a given tile using the given blocking function as an array of tile directions (0..5) to move on each step.
 - Array length equals to a number of steps.
 - Empty array means that specified target cannot be reached.
 
 -----
 #### `object create_spatial(int scriptID, int tile, int elevation, int radius)`
-- Creates new spatial script with given SID, at given tile, and radius.
+- Creates new spatial script with the given scriptID at the given tile and radius.
 
 -----
 #### `int art_exists(int artFID)`
-- Checks if given **artFID** exists in the game.
+- Checks if the given `artFID` exists in the game.
 - Useful when you want to check if critter can use specific weapon: `art_exists((artFid bwand 0xFFFF0FFF) bwor (weaponAnim * 0x1000))`
 
 -----
@@ -504,7 +507,7 @@ sfall_funcX metarule functions
 ----
 #### spatial_radius
 `int sfall_func1("spatial_radius", object obj)`
-- Returns radius of spatial script, associated with given dummy-object (returned by `create_spatial`)
+- Returns radius of spatial script, associated with the given dummy object (returned by `create_spatial`)
 
 ----
 #### critter_inven_obj2
@@ -555,12 +558,12 @@ sfall_funcX metarule functions
 ----
 #### item_weight
 `int sfall_func1("item_weight", object obj)`
-- Gets the current weight of an object
+- Returns the weight of an item object
 
 ----
 #### get_outline
 `int sfall_func1("get_outline", object obj)`
-- Gets the current outline color for an object
+- Returns the current outline color of an object
 
 ----
 #### set_outline
@@ -573,13 +576,13 @@ sfall_funcX metarule functions
 ----
 #### get_flags
 `int sfall_func1("get_flags", object obj)`
-- Gets the current value of object flags (see **define_extra.h** for available flags)
+- Returns the current value of object flags (see **define_extra.h** for available flags)
 
 -----
 #### set_flags
 `void sfall_func2("set_flags", object obj, int flags)`
 - Sets the current flags of an object
-- All flags are rewritten with given integer, so first get current flags with `get_flags` and use `bwor`/`bwand` to set/remove specific flag
+- All flags are rewritten with the given `flags` integer, so first get the current flags with `get_flags` and use `bwor`/`bwand` to set/remove specific flags
 
 ----
 #### tile_refresh_display
@@ -722,12 +725,10 @@ sfall_funcX metarule functions
 `void sfall_func4("item_make_explosive", int pid, int activePid, int min, int max)`
 - Makes the specified item (pid) an explosive item like Dynamite or Plastic Explosives
 - `activePid` is for an item with an active timer, can be the same as the `pid` argument
-- The item proto must be the **Misc Item** type and have the **Use** action flag (`ITEM_ACTION_USE = 0x800` in `ExtendedFlags`)
+- The item proto must be of the **Misc Item** type and have the **Use** action flag
 - `min` and `max` are the minimum and maximum explosion damage
 - Using the function on an item that is already set as an explosive will override its previous settings
 - __NOTE:__ this function does not work for pid's of Dynamite and Plastic Explosives
-- __NOTE:__ the hook lives inside `obj_use_explosive`, but the engine calls `obj_use_radio` first. `obj_use_radio` checks the **object's in-memory `sid` field** — not the proto. If `sid != -1` (even if the script file is empty), `obj_use_radio` consumes the use event and `obj_use_explosive` is never reached, so `item_make_explosive` silently does nothing.
-- __Map-placed objects:__ For map-placed objects, the SID is baked into the map file at placement time and is NOT re-read from the proto at load time. Setting the proto's `ScriptID` to -1 does NOT clear the SID for already-placed objects. Fix: in the `game_loaded` handler, iterate the player's inventory and call `set_object_data(item, OBJ_DATA_SID, -1)` (`OBJ_DATA_SID = 0x78` from `define_extra.h`) for any items with the affected pid. See `debugging-facts.md §item_make_explosive silently fails` for a complete example.
 
 ----
 #### get_string_pointer
@@ -830,7 +831,7 @@ sfall_funcX metarule functions
 - Items with unique IDs will not stack with other items of the same type in the inventory
 - To just get the current ID number of an object, use `sfall_func2("get_object_data", object, OBJ_DATA_ID)`
 - Unique ID numbers are saved in your savegame, and have a range from `0x10000000` to `0x7FFFFFFF`
-- There is also a unique ID number range for the player and party members from 18000 to 83535
+- There is also a unique ID number range for the player and party members from 18000 to 16795215
 - To assign a new ID number generated by the engine to the object (i.e. unassign a unique ID), call the function with two arguments and pass -1 for the flag argument
 
 ----
@@ -860,13 +861,11 @@ sfall_funcX metarule functions
 ----
 #### add_extra_msg_file
 `int sfall_func1("add_extra_msg_file", string fileName)`\
-`int sfall_func2("add_extra_msg_file", string fileName, int fileNumber)`
-- Loads the custom message file, and returns the file ID number assigned to it in range from `0x3000` to `0x3FFF` for the `message_str_game` function to get messages from the file
+`int sfall_func2("add_extra_msg_file", string fileName, int fileNumber)` **[DEPRECATED]**
+- Loads a custom message file and returns the file ID number assigned to it, in the range of `0x3000` to `0x3FFF`, for use with the `message_str_game` function
 - `fileName`: the name of the custom message file (including the **.msg** extension) in the `text\<language>\game\` directory
 - __NOTE:__ if the msg file does not exist in the current language directory, the function will try to load it from the `text\English\game\` directory
-
-**Optional argument:**
-- `fileNumber`: the file ID number for the `message_str_game` function. The available range is from `0x2000` to `0x2FFF` (see **ExtraGameMsgFileList** setting in **ddraw.ini**). Use **fileNumber** only if you want to add a message file without editing **ddraw.ini** or existing scripts to support the old way
+- __Deprecation notice:__ Starting from sfall 4.5/3.8.50, the two-argument form is deprecated. The `fileNumber` argument is ignored, and the function behaves the same as the one-argument form.
 
 ----
 #### unwield_slot
@@ -902,7 +901,7 @@ sfall_funcX metarule functions
 ----
 #### get_sfall_arg_at
 `mixed sfall_func1("get_sfall_arg_at", int argNum)`
-- Gets the value of hook argument with the specified argument number (*first argument of hook starts from 0*)
+- Returns the value of hook argument with the specified argument number (*first argument of hook starts from 0*)
 
 ----
 #### hide_window

@@ -83,6 +83,9 @@ DIALOG_MSG_PATCHES = {
         (60100, "Sargeant's Key Card"),
         (60101, "A security key card."),
     ],
+    r"text\english\game\pro_crit.msg": [
+        (48400, "Mutant Overlord"),  # = MUTANT_OVERLORD_MSG_NAME (defined below)
+    ],
     r"text\english\game\perk.msg": [
         (1103, "Experience in unarmed combat has given you the edge when it comes to damage.  You cause +4 points of damage with hand-to-hand and melee attacks for each level of this Perk."),
         (1105, "Your training in firearms and other ranged weapons has made you more deadly in ranged combat.  For each level of this Perk, you do +3 points of damage with ranged weapons."),
@@ -109,6 +112,47 @@ KEYCARD_MSG_DESC     = KEYCARD_PROTO_ID * 100 + 1  # 60101
 # pro_item.msg message IDs for proto 600 (convention: proto_id * 100)
 MSG_ID_NAME = DST_PROTO_ID * 100      # 60000
 MSG_ID_DESC = DST_PROTO_ID * 100 + 1  # 60001
+
+# Proto constants for Mutant Overlord, based on proto 120, Powerful Mutant
+# (the strongest generic mutant: higher HP/AC/DT/DR/skills than Super Mutant,
+# fn=119). FrmID is swapped to Melchoir's (fn=121) for visuals only --
+# Melchoir's proto already has ScriptID=-1, and every other proto field
+# relevant to rendering (flags/extflags/crit_flags/body_type) is identical
+# across Melchoir/Super Mutant/Powerful Mutant, so the FrmID swap is the only
+# change needed to reuse Melchoir's art. See F2Modding/CURRENT_SESSION.md for
+# the full research behind these numbers.
+#
+# PROTO ID = 484, NOT 600: the standalone BIS mapper (mapper2.exe) resolves
+# a critter's proto file via proto\critters\critters.lst, where the proto's
+# usable ID *is its 1-based line number* in that list -- confirmed by reading
+# the mapper's own source (proset.cpp/lists.cpp/main.cpp in
+# F2ModTools/mapper0.99_src). When the mapper places an object, it writes
+# that list POSITION as the map object's proto_pid (objset.cpp SetObjType),
+# not any number embedded in the filename. Vanilla critters.lst has exactly
+# 483 contiguous lines (critter file numbers 1-483, no gaps), so 484 is the
+# only number that keeps "list position == file number" true, which is
+# required for the mapper to place this critter with a proto_pid that
+# actually resolves to the right .pro file. Using 600 (as items 600/601 use)
+# would place as proto_pid=484 -- pointing at a nonexistent file -- unless
+# critters.lst were padded with 116 dummy entries, which was rejected as
+# messy. Items 600/601 don't hit this problem in practice because nothing in
+# this mod places them via the mapper (both are created at runtime via
+# create_object_sid in scripts, never hand-placed), but the same constraint
+# latently applies to them too if that ever changes.
+MUTANT_OVERLORD_SRC_PROTO_ID = 120         # Powerful Mutant
+MUTANT_OVERLORD_PROTO_ID     = 484
+MUTANT_OVERLORD_FRM_ID       = 0x01000014  # Melchoir's (fn=121) FrmID
+MUTANT_OVERLORD_MSG_NAME     = MUTANT_OVERLORD_PROTO_ID * 100  # 48400 (pro_crit.msg)
+MUTANT_OVERLORD_HP = 165  # Powerful Mutant eff HP 110 * 1.5
+MUTANT_OVERLORD_AC = 32   # Powerful Mutant eff AC 29 * 1.10 = 31.9, rounded up
+MUTANT_OVERLORD_XP = 553  # Powerful Mutant XP 425 * 1.3 = 552.5, rounded up
+
+OFFSET_FRM_ID      = 8    # uint32 BE (common critter/item header)
+OFFSET_BASE_STATS  = 48   # int32 BE array[35]
+OFFSET_BONUS_STATS = 188  # int32 BE array[35]; effective = base + bonus
+STAT_IDX_MAXHP = 7
+STAT_IDX_AC    = 9
+OFFSET_EXPERIENCE = 404   # int32 BE
 
 # Scripts that must be loose files because the engine loads them via direct
 # file I/O, bypassing DAT archive lookup.
@@ -345,6 +389,56 @@ def build_proto_601(game_root):
     return bytes(data)
 
 
+def build_proto_mutant_overlord(game_root):
+    """Return patched proto-600 bytes (Mutant Overlord, critters namespace),
+    derived from proto 120 (Powerful Mutant) with Melchoir's FrmID for visuals
+    and boosted HP/AC/XP. See F2Modding/CURRENT_SESSION.md for the research
+    behind these numbers."""
+    src_filename = f"{MUTANT_OVERLORD_SRC_PROTO_ID:08d}.pro"
+
+    src_disk = os.path.join(game_root, "data", "proto", "critters", src_filename)
+    if os.path.isfile(src_disk):
+        with open(src_disk, "rb") as fh:
+            data = bytearray(fh.read())
+        print(f"  Mutant Overlord proto source: {src_disk}")
+    else:
+        dat_path = os.path.join(game_root, "master.dat")
+        if not os.path.isfile(dat_path):
+            abort("master.dat not found.")
+        raw = read_file_from_dat(dat_path, "proto\\critters\\" + src_filename)
+        if raw is None:
+            abort(f"{src_filename!r} not found in master.dat.")
+        data = bytearray(raw)
+        print(f"  Mutant Overlord proto source: {src_filename} (from master.dat)")
+
+    base_hp = struct.unpack_from(">i", data, OFFSET_BASE_STATS + STAT_IDX_MAXHP * 4)[0]
+    base_ac = struct.unpack_from(">i", data, OFFSET_BASE_STATS + STAT_IDX_AC * 4)[0]
+
+    struct.pack_into(">I", data, OFFSET_PID,     0x01000000 | MUTANT_OVERLORD_PROTO_ID)
+    struct.pack_into(">I", data, OFFSET_TEXT_ID, MUTANT_OVERLORD_MSG_NAME)
+    struct.pack_into(">I", data, OFFSET_FRM_ID,  MUTANT_OVERLORD_FRM_ID)
+    struct.pack_into(">i", data, OFFSET_BONUS_STATS + STAT_IDX_MAXHP * 4, MUTANT_OVERLORD_HP - base_hp)
+    struct.pack_into(">i", data, OFFSET_BONUS_STATS + STAT_IDX_AC * 4,    MUTANT_OVERLORD_AC - base_ac)
+    struct.pack_into(">i", data, OFFSET_EXPERIENCE, MUTANT_OVERLORD_XP)
+    return bytes(data)
+
+
+def build_critters_lst(game_root):
+    """Return critters.lst bytes: master.dat's 483-line list plus one new
+    line for the Mutant Overlord proto. Required for the standalone BIS
+    mapper to see/place proto 484 -- see the MUTANT_OVERLORD_PROTO_ID
+    comment above for why the list (not just the loose .pro file) is
+    needed."""
+    dat_path = os.path.join(game_root, "master.dat")
+    raw = read_file_from_dat(dat_path, r"proto\critters\critters.lst")
+    if raw is None:
+        abort("critters.lst not found in master.dat.")
+    if not raw.endswith((b"\n", b"\r\n")):
+        raw += b"\r\n"
+    new_line = f"{MUTANT_OVERLORD_PROTO_ID:08d}.pro\r\n".encode("latin-1")
+    return raw + new_line
+
+
 # ── Steps ────────────────────────────────────────────────────────────────────
 
 def step_cleanup_loose(game_root):
@@ -455,6 +549,13 @@ def step_build_and_install_dat(game_root):
     keycard_proto_key = f"proto\\items\\{KEYCARD_PROTO_ID:08d}.pro"
     file_map[keycard_proto_key] = build_proto_601(game_root)
 
+    mutant_overlord_key = f"proto\\critters\\{MUTANT_OVERLORD_PROTO_ID:08d}.pro"
+    file_map[mutant_overlord_key] = build_proto_mutant_overlord(game_root)
+
+    critters_lst_key = r"proto\critters\critters.lst"
+    file_map[critters_lst_key] = build_critters_lst(game_root)
+    print(f"  Appended {MUTANT_OVERLORD_PROTO_ID:08d}.pro to critters.lst at line {MUTANT_OVERLORD_PROTO_ID}")
+
     dat_bytes = build_dat2(file_map)
 
     mods_dir = os.path.join(game_root, "mods")
@@ -463,6 +564,16 @@ def step_build_and_install_dat(game_root):
     with open(out_path, "wb") as fh:
         fh.write(dat_bytes)
     print(f"  Built f2mod.dat ({len(dat_bytes):,} bytes, {len(file_map)} files)")
+
+    pro_crit_msg_key = r"text\english\game\pro_crit.msg"
+
+    return {
+        proto_key: file_map[proto_key],
+        keycard_proto_key: file_map[keycard_proto_key],
+        mutant_overlord_key: file_map[mutant_overlord_key],
+        critters_lst_key: file_map[critters_lst_key],
+        pro_crit_msg_key: file_map[pro_crit_msg_key],
+    }
 
 
 def step_update_mods_order(game_root):
@@ -529,6 +640,33 @@ def step_update_msg(game_root):
         fh.write(entries)
     print(f"  Appended Dynamite MKII entries ({MSG_ID_NAME}, {MSG_ID_DESC}) to pro_item.msg")
 
+def step_install_loose_protos(game_root, proto_file_map):
+    """Write custom protos as loose files too, for the standalone BIS mapper
+    (mapper2.exe) to see them in its object palette.
+
+    The mapper is a separate legacy tool with its own config (mapper2.cfg)
+    that points only at master_dat/master_patches and critter_dat/
+    critter_patches -- it has no concept of the sfall "mods" folder /
+    mods_order.txt / f2mod.dat at all. DAT-bundling (done in
+    step_build_and_install_dat) is sufficient for the live game but
+    invisible to the mapper, which was the root cause of the Mutant Overlord
+    critter not appearing in the mapper's palette.
+
+    Safe to write these loose because ddraw.ini already has
+    DontDeleteProtos=1, so the game will not delete them on startup either.
+
+    proto_file_map: dict of {internal DAT path -> bytes}, as returned by
+    step_build_and_install_dat, so the same already-built proto bytes are
+    reused rather than rebuilt (avoids any chance of drift between the two).
+    """
+    for dat_key, data in proto_file_map.items():
+        dst = os.path.join(game_root, "data", dat_key.replace("\\", os.sep))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as fh:
+            fh.write(data)
+        print(f"  Wrote loose {os.path.basename(dst)} ({len(data):,} bytes) for mapper visibility")
+
+
 def step_install_loose_scripts(game_root):
     """Write scripts that require loose-file access to <game>/data/scripts/."""
     scripts_dir = os.path.join(game_root, "data", "scripts")
@@ -574,7 +712,7 @@ def main():
     step_cleanup_loose(game_root)
 
     print("\n2. Building and installing f2mod.dat ...")
-    step_build_and_install_dat(game_root)
+    proto_file_map = step_build_and_install_dat(game_root)
 
     print("\n3. Updating mods_order.txt ...")
     step_update_mods_order(game_root)
@@ -582,7 +720,10 @@ def main():
     print("\n4. Installing loose script stubs ...")
     step_install_loose_scripts(game_root)
 
-    print("\n5. Updating item message file ...")
+    print("\n5. Installing loose proto files (for BIS mapper visibility) ...")
+    step_install_loose_protos(game_root, proto_file_map)
+
+    print("\n6. Updating item message file ...")
     step_update_msg(game_root)
 
     print("\nInstallation complete.")
