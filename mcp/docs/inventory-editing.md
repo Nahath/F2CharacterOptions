@@ -32,8 +32,12 @@ transfer all box items to the NPC for barter.
 To find the script for a given NPC:
 1. Open their talk script source (e.g. `kcsajag.ssl`), look for
    `move_obj_inven_to_obj` — the first argument is the box object.
-2. The box object's script is registered in `scripts.lst`; its source is
-   in the RPU GitHub under `scripts_src/<area>/`.
+2. The box object's script is registered in `scripts.lst`. Vanilla sources are
+   in `F2Modding/scripts/<area>/` (RPU 2.3.3 sources are under
+   `F2Modding/BIS mapper patched (+complementary ressources)/Updated source codes/`).
+3. **Check the map actually attaches that script to the box** (`sid`/`script_index`
+   at +64/+68 ≠ -1). In vanilla KLADWTWN.MAP Sajag's Kisbox is unscripted, so
+   its contents never reach him (see the Sajag example at the end).
 
 ### The check_restock_item macro
 
@@ -117,14 +121,24 @@ conclusions below.
   correspondence** — `tools/map_objects.py`'s `resolve_lst_filename()` does
   this correctly now; reuse it rather than reading a proto by its filename
   number directly.
-- Inventory item objects **never copy their proto's raw `Flags` field**
-  (offset +36 on the item's own object record). Real vanilla inventory
-  items are plain `0x00000008` ("in inventory"), or that OR'd with an
-  equip-hand bit (`0x01000000` left / `0x02000000` right) for an actively
-  wielded weapon. Confirmed against a real armed raider critter
-  (`Raiders2.map`, ObjID 344) — one of its ammo protos had a genuinely
-  bizarre raw Flags value (`0xffffefff`) that, when copied verbatim into
-  the map object, crashed the mapper on load.
+- **Object `Flags` (+36 on the item's own record) = the proto's `Flags`
+  (proto file offset 20), when that value is sane** — that is what vanilla
+  maps store. Confirmed on Melchior's inventory in vanilla `MBASE34.MAP`:
+  weapon proto 118 and misc proto 462 both have proto Flags `0xA0000008`
+  and their map objects carry `0xA0000008`; ammo proto 39 has `0x00000008`
+  and its object carries `0x00000008`. (`0x8` is `FLAG_FLAT`, not an
+  "in inventory" bit.) An actively wielded weapon additionally gets an
+  equip-hand bit (`0x01000000` left / `0x02000000` right).
+  **Exception — never copy a garbage proto value:** a real armed raider
+  critter (`Raiders2.map`, ObjID 344) had an ammo proto with a bizarre raw
+  Flags value (`0xffffefff`); copying that verbatim crashed the mapper on
+  load. If a proto's Flags isn't a plausible combination of the `FLAG_*`
+  bits in `proto-format.md`, use `0x00000008` instead.
+- Misc items' 4 extra bytes are the current charges. Vanilla stores the
+  proto's charges value (proto file offset 65) verbatim, even when it is
+  junk (proto 462: `0x06060606`). The engine only uses charges when the
+  proto has a power type (offset 57 ≠ -1), so `0` is equally safe for an
+  item without one.
 - Safe subtypes: Armor (0 extra bytes), Drug (4 bytes, 0 valid),
   Misc (4 bytes, 0 valid), Ammo (4 bytes, 0 valid).
 - **Whenever you repoint an EXISTING object to a different proto (not
@@ -220,40 +234,30 @@ if (local_var(LVAR_Item_Given) == 0) then begin
 end
 ```
 
-**Worked example:** Sajag (kcsajag.ssl) — Advanced Power Armor (PID 348) placed in
-`map_enter_p_proc` with `LVAR_APA_Given` (slot 12) guard; temp-container pattern
-in `talk_p_proc` keeps it off the barter screen.
+**Example (historical, removed in commit b9ee78b):** Sajag (kcsajag.ssl) once had
+Advanced Power Armor (PID 348) placed in `map_enter_p_proc` with an `LVAR_APA_Given`
+(slot 12) guard and the temp-container pattern in `talk_p_proc`. The project no
+longer ships a kcsajag.ssl; Sajag runs vanilla KCSajag.int.
 
 This mirrors the Smitty (The Den) design in vanilla/RPU.
 
 ---
 
-## Worked example: Sajag (Klamath)
+## Worked example: Sajag (Klamath) — current state
 
-Sajag's barter inventory is managed by the Kisbox container (proto 63,
-tile 15121 in `kladwtwn.map`).  Its restock script source is at
-`data/scripts/kisbox.ssl`.
+**Vanilla (this install, no RPU):** the Kisbox container (proto 63, tile 15121 in
+KLADWTWN.MAP) is **unscripted** in master.dat's map, so `klam_sajag_box_obj` is
+never set and KCSajag's `move_obj_inven_to_obj(klam_sajag_box_obj, self_obj)`
+moves nothing. Sajag's barter stock is his **own map inventory**, with no restock
+script. See map-format.md §"Sajag's barter inventory".
 
-**Current restock list:**
+**Mod:** install.py `build_map_kladwtwn()` adds 3 × Dynamite MKII (PID 532,
+unscripted) to Sajag's own inventory in KLADWTWN.MAP (bundled in f2mod.dat).
+Bought stock does not come back. A save that has already visited Klamath keeps
+its cached copy of the map (data\MAPS\*.SAV / the save slot) and won't see it.
 
-| SSL constant | Internal PID | Item | qty range | chance |
-|---|---|---|---|---|
-| `PID_BOTTLE_CAPS` | 41 | Money (caps) | 125–250 | 100% |
-| `PID_POWERED_ARMOR` | 3 | Power Armor T-51b | 1–1 | 100% |
-| `PID_KNIFE` | 4 | Knife | 1–2 | 100% |
-| `PID_THROWING_KNIFE` | 45 | Throwing Knife | 2–4 | 100% |
-| `PID_10MM_JHP` | 29 | 10mm JHP | 0–3 | 100% |
-| `PID_STIMPAK` | 40 | Stimpak | 2–4 | 100% |
-| `PID_SUPER_STIMPAK` | 144 | Super Stimpak | 1–2 | 100% |
-| `PID_MEAT_JERKY` | 284 | Meat Jerky | 3–4 | 100% |
-| `PID_BEER` | 124 | Beer | 3–6 | 100% |
-| `PID_BOOZE` | 125 | Booze | 2–4 | 100% |
-| `PID_LEATHER_ARMOR` | 1 | Leather Armor | 0–1 | 50% |
-| `PID_10MM_PISTOL` | 8 | 10mm Pistol | 0–1 | 100% |
-| `PID_SPEAR` | 7 | Spear | 1–2 | 100% |
-| `PID_M72_GAUSS_RIFLE` | 392 | M72 Gauss Rifle | 0–2 | 100% |
-| `PID_RADAWAY` | 48 | RadAway | 0–2 | 100% |
-
-Power Armor is also placed as a MAP static item (file number 14, ScriptID=-1)
-so it is present on day-1 of a fresh game.
-
+**Historical (RPU era, before b9ee78b):** RPU attaches a restock script to the
+Kisbox. The project's former `data/scripts/kisbox.ssl` (now deleted) restocked:
+caps 125–250, Power Armor 1, knives, throwing knives, 10mm JHP, stimpaks, super
+stimpaks, jerky, beer, booze, leather armor (50%), 10mm pistol, spears, M72
+Gauss Rifle 0–2, RadAway — test stock, not vanilla.

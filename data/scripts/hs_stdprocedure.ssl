@@ -1,0 +1,130 @@
+/**
+ * hs_stdprocedure.ssl  (HOOK_STDPROCEDURE / HOOK_STDPROCEDURE_END)
+ *
+ * Steal-only item cleanup on death, for every NPC that hs_useskill.ssl
+ * injects Thief-perk items into.
+ *
+ * hs_useskill.ssl records, per NPC (script ID) and item PID, how many of
+ * that item the NPC carried before the first injection (saved array
+ * "steal_only_orig", value = original count + 1). When that NPC's
+ * destroy_p_proc is about to run (i.e. the NPC died), this hook destroys
+ * every unit above the original count. Original items stay lootable.
+ *
+ * Overkill deaths (exploded / melted) drop the inventory onto the critter's
+ * tile before destroy_p_proc runs, so the tile is checked first, then the
+ * inventory. Same approach as the tested Doc Andrew cleanup this replaces.
+ *
+ * Hook args: arg0 handler number, arg1 self_obj, arg2 source_obj,
+ *            arg3 1 = after execution (END), 0 = before.
+ */
+
+#include "DEFINE.H"
+#include "SFALL.H"
+#include "define_extra.h"
+
+#define PID_BOTTLE_CAPS         (41)
+#define STEAL_ORIG_ARRAY        "steal_only_orig"
+
+procedure start;
+procedure remove_excess(variable critter, variable pid, variable orig);
+
+// Destroys units of `pid` above `orig` (tile first, then inventory). Returns 0.
+procedure remove_excess(variable critter, variable pid, variable orig)
+begin
+   variable tile := tile_num(critter);
+   variable elev := elevation(critter);
+   variable objs;
+   variable n;
+   variable i;
+   variable obj;
+   variable amt;
+   variable carried;
+   variable on_ground := 0;
+   variable excess;
+
+   // Count what is on the death tile (overkill drop)
+   objs := tile_get_objs(tile, elev);
+   n := len_array(objs);
+   i := 0;
+   while (i < n) do begin
+      obj := objs[i];
+      if (obj != 0 and obj != critter and obj_pid(obj) == pid) then begin
+         if (pid == PID_BOTTLE_CAPS) then
+            on_ground += get_object_data(obj, OBJ_DATA_CUR_CHARGES);
+         else
+            on_ground += 1;
+      end
+      i += 1;
+   end
+
+   if (pid == PID_BOTTLE_CAPS) then
+      carried := item_caps_total(critter);
+   else
+      carried := obj_is_carrying_obj_pid(critter, pid);
+
+   excess := carried + on_ground - orig;
+
+   // Ground first: these are the items the overkill drop scattered
+   i := 0;
+   while (i < n and excess > 0) do begin
+      obj := objs[i];
+      if (obj != 0 and obj != critter and obj_pid(obj) == pid) then begin
+         if (pid == PID_BOTTLE_CAPS) then begin
+            amt := get_object_data(obj, OBJ_DATA_CUR_CHARGES);
+            if (amt > excess) then begin
+               set_object_data(obj, OBJ_DATA_CUR_CHARGES, amt - excess);
+               excess := 0;
+            end else begin
+               destroy_object(obj);
+               excess -= amt;
+            end
+         end else begin
+            destroy_object(obj);
+            excess -= 1;
+         end
+      end
+      i += 1;
+   end
+   free_array(objs);
+
+   // Then inventory
+   if (excess > 0) then begin
+      if (pid == PID_BOTTLE_CAPS) then
+         item_caps_adjust(critter, -excess);
+      else begin
+         while (excess > 0 and obj_is_carrying_obj_pid(critter, pid) > 0) do begin
+            obj := obj_carrying_pid_obj(critter, pid);
+            rm_obj_from_inven(critter, obj);
+            destroy_object(obj);
+            excess -= 1;
+         end
+      end
+   end
+   return 0;
+end
+
+procedure start
+begin
+   if game_loaded then return;
+
+   variable handler := get_sfall_arg;   // arg0
+   if (handler != destroy_proc) then return;
+
+   variable critter := get_sfall_arg;   // arg1 self_obj
+   get_sfall_arg;                        // arg2 source_obj, unused
+   variable is_end  := get_sfall_arg;   // arg3
+   if (is_end != 0 or critter == 0) then return;
+   if (obj_type(critter) != OBJ_TYPE_CRITTER) then return;
+
+   variable arr := load_array(STEAL_ORIG_ARRAY);
+   if (arr == 0) then return;
+
+   variable sid := get_script(critter);
+   variable k;
+   variable v;
+   variable r;
+   foreach k: v in arr begin
+      if (k / 1000 == sid) then
+         r := remove_excess(critter, k % 1000, v - 1);
+   end
+end

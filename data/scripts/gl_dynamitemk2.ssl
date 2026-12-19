@@ -1,0 +1,40 @@
+/*
+ * gl_dynamitemk2.ssl -- registers Dynamite MKII with sfall's explosive system.
+ *
+ * Dynamite MKII works exactly like vanilla dynamite, through the engine's own
+ * explosive code path (set timer -> pid swaps to the armed proto -> timed
+ * explosion), with double damage. Both protos are unscripted Misc items:
+ * a scripted item never reaches the explosive code (_obj_use_radio runs its
+ * use_p_proc and stops; see mcp/docs/debugging-facts.md).
+ *
+ * sfall item_make_explosive(pid, activePid, min, max):
+ *   - arming swaps the object's pid to activePid in place;
+ *   - at detonation the damage is looked up by the ARMED pid;
+ *   - the list is cleared on game reset, so it is re-registered every time
+ *     game_loaded is true (new game, save load, map change; re-registering
+ *     the same pid just overwrites the entry).
+ * Demolition Expert's +10 min/max applies on top, as for vanilla dynamite.
+ *
+ * Vanilla dynamite = 30-50 (sfall Explosions.cpp defaults for the engine's
+ * hard-coded values), so double = 60-100.
+ *
+ * PIDs must match install.py: DST_PROTO_ID (532) and MKII_ARMED_PROTO_ID (535).
+ */
+
+#include "DEFINE.H"
+#include "SFALL.H"
+
+#define PID_DYNAMITE_MKII          (532)
+#define PID_DYNAMITE_MKII_ARMED    (535)
+#define DYNAMITE_MKII_MIN_DMG      (60)
+#define DYNAMITE_MKII_MAX_DMG      (100)
+
+procedure start;
+
+procedure start
+begin
+   if game_loaded then begin
+      item_make_explosive(PID_DYNAMITE_MKII, PID_DYNAMITE_MKII_ARMED,
+                          DYNAMITE_MKII_MIN_DMG, DYNAMITE_MKII_MAX_DMG);
+   end
+end

@@ -16,30 +16,30 @@ wraps it for direct spatial queries ("which critter is furthest left").
 
 ---
 
-## The objects-section header is 8 bytes, not 16, for single-elevation maps
+## Objects-section layout and location (corrected 2026-12-01)
 
-Prior tooling (`tools/add_map_critter.py`) assumed the header was 4 dwords
-`(total, e0, e1, e2)` = 16 bytes, then jumped straight to `header_off + 16`
-for the first object. **This is wrong** and was only getting away with it
-because `add_map_critter.py`'s critter scanner does a brute-force
-dword-by-dword scan (`p += 4`, checking a flags sentinel) rather than
-striding by exact record size — misalignment-tolerant by construction.
+Engine read order (fallout2-ce `objectLoadAllInternal`), for **every** map —
+all three elevations always get a count, even absent ones:
 
-For a **single-elevation map** (elevation-1 and elevation-2 both flagged
-absent — true for every EXPTNL map), only `(total, e0)` exist as a pair,
-with `total == e0`, and objects start at **`header_off + 8`**. Reading at
-`header_off + 16` instead lands 8 bytes into the first real object, and every
-subsequent record reads as garbage (`proto=0`, `tile=0`, `elev=-1`, ...).
+```
+int total
+int e0_count, then e0_count objects (each followed by its inventory)
+int e1_count, then e1_count objects
+int e2_count, then e2_count objects
+```
 
-Confirmed by: patching the assumed offset from 16 → 8 turned garbage reads
-into a real wall object (`ptype=3`, plausible tile/elev/flags), and a full
-sequential walk from `header_off+8` consumed **exactly** the file's declared
-`total` object count and landed within single-digit bytes of EOF.
+So a single-elevation map has `(total, e0)` before the first object and two
+zero dwords (`e1_count`, `e2_count`) at the very end of the file — that is
+the "8-byte trailer" earlier notes couldn't explain. The old walker read
+`total` then only elevation 0 and found the header by scanning for
+`total == e0`, which breaks on any map with objects on elevations 1–2
+(e.g. vanilla KLADWTWN: the first elevation-1 object read 4 bytes off).
 
-For a **multi-elevation** map the layout per fodev.net is
-`total, [e0_count, e0 objects...], [e1_count, e1 objects...], [e2_count, e2
-objects...]` (only present elevations get a count+list at all) — not yet
-implemented in `map_objects.py`, which currently assumes single-elevation.
+The header is now located **exactly**, not by scanning: header (236) +
+global/local vars + 40000 bytes of tile data per present elevation +
+the scripts section (5 lists; each `int count`, then `ceil(count/16)`
+extents of 16 records + 8 bytes; record size from the record's own sid
+type: Spatial 72, Timed 68, others 64). `map_objects.find_objects_header()`.
 
 ---
 
@@ -55,7 +55,8 @@ object type and — for item/scenery — the proto's own subtype field:
 | 1 = critter | 128 | fixed |
 | 2 = scenery | 88 + extra | extra depends on proto subtype, see below |
 | 3 = wall | 88 | fixed, **no extra fields** (confirmed: fodev.net says "Wall: None", and a clean 307/307-object walk of EXPTNL2.MAP used exactly this) |
-| 5 = misc | 88 or 104 | 88 for misc.lst position 1 ("Rocket") or 12 ("Scroll Blocker"); 104 (Exit Grid, +16 bytes) for every other misc proto — see `mcp/docs/exit-grids.md` for the full Exit Grid format, mapper mechanics, and a real visual-coverage trap worth reading before wiring one up |
+| 4 = tile | 88 | |
+| 5 = misc | 88 or 104 | 104 (Exit Grid: map, tile, elevation, rotation) for pid positions 0x10–0x17 (fallout2-ce `isExitGridPid`); 88 for every other misc proto — see `mcp/docs/exit-grids.md` for the full Exit Grid format, mapper mechanics, and a real visual-coverage trap worth reading before wiring one up |
 
 Item subtype (proto offset `0x20`, confirmed against `inspect_proto`'s own
 `ItemType` field): 0=Armor(+0), 1=Container(+0), 2=Drug(+0), 3=Weapon(+8),
@@ -72,17 +73,13 @@ immediately follow the parent object, recursively sized the same way. A
 walker that doesn't account for this will misalign on the first item/
 container that's actually carrying/holding something.
 
-**Self-validation, always check both:**
-1. The walk must consume **exactly** the header's declared `total` count.
-2. The final position must land within a few bytes of EOF (an 8-byte
-   trailer was observed after the objects section on EXPTNL2.MAP; exact
-   meaning unconfirmed, same as the already-documented Scripts Section
-   8-byte extent trailer — may or may not be the same kind of thing).
-
-Both checks passed on EXPTNL2.MAP (`total=307` before a later mapper
-resave, `total=334` after) — a strong, non-coincidental correctness signal.
-Do not trust a walk that fails either check; it means a type/subtype size
-was guessed wrong somewhere upstream of the misalignment.
+**Self-validation:** the per-elevation counts must add up to `total`, and
+the walk must end **exactly** at EOF. Verified 2026-12-01: all 155
+master.dat maps, the EXPTNL maps, ARTEMPLE, and the installer-patched
+KLADWTWN/MBASE34 all end at exactly 0 bytes from EOF. The scenery extras
+above are the ones that achieve this; an interim version of `map_objects.py`
+had set every scenery subtype to +0 based on trial-and-error made while the
+walk was already misaligned — that was wrong.
 
 ---
 

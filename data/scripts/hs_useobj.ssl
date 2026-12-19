@@ -1,0 +1,83 @@
+#include "DEFINE.H"
+#include "SFALL.H"
+#include "define_extra.h"
+
+// HOOK_USEOBJ: Comprehension minimum for books.
+//
+// Vanilla book reading (fallout2-ce _obj_use_book, 0x49B9F0; sfall's Books
+// module only replaces the pid -> skill/message lookup, not the formula):
+//   increase = (100 - skill value) / 10            (C integer division)
+//   if increase <= 0 -> "You learn nothing new." (proto.msg 801), no points
+//   else if Comprehension: increase = 150 * increase / 100
+//   skillAddForce(dude, skill) x increase          (proto skills[] += 1 each,
+//                                                    stops at skill value 300)
+//   fade out, time += (11 - IN) hours, map_update, fade in,
+//   messages 800 + the book's message; book is consumed (return 1).
+//
+// With Comprehension the mod guarantees at least BOOK_MIN_POINTS. When the
+// vanilla result is already >= that, the engine handles the read unchanged.
+// Otherwise this script performs the whole read itself with the minimum and
+// returns 1 so the engine removes the book. In combat the engine runs its own
+// "You cannot do that in combat." path.
+
+// Book pids (values from headers/itempid.h; not included by this folder's headers)
+#define PID_BIG_BOOK_OF_SCIENCE   (73)
+#define PID_DEANS_ELECTRONICS     (76)
+#define PID_FIRST_AID_BOOK        (80)
+#define PID_SCOUT_HANDBOOK        (86)
+#define PID_GUNS_AND_BULLETS      (102)
+
+#define BOOK_MIN_POINTS     (2)
+#define SKILL_VALUE_CAP     (300)   // skillAddForce refuses at >= 300
+
+procedure start;
+
+procedure start
+begin
+   if game_loaded then return;
+
+   variable user := get_sfall_arg;   // arg0: the user
+   variable item := get_sfall_arg;   // arg1: the object used
+
+   if (user != dude_obj) then return;
+   if (has_trait(TRAIT_PERK, dude_obj, PERK_comprehension_perk) == 0) then return;
+   if (combat_is_initialized) then return;
+
+   // Vanilla book table (same pids/skills/messages as the engine's).
+   variable pid := obj_pid(item);
+   variable skill := -1;
+   variable msg_id := -1;
+   if (pid == PID_BIG_BOOK_OF_SCIENCE) then begin
+      skill := SKILL_SCIENCE;      msg_id := 802;
+   end else if (pid == PID_DEANS_ELECTRONICS) then begin
+      skill := SKILL_REPAIR;       msg_id := 803;
+   end else if (pid == PID_FIRST_AID_BOOK) then begin
+      skill := SKILL_FIRST_AID;    msg_id := 804;
+   end else if (pid == PID_GUNS_AND_BULLETS) then begin
+      skill := SKILL_SMALL_GUNS;   msg_id := 805;
+   end else if (pid == PID_SCOUT_HANDBOOK) then begin
+      skill := SKILL_OUTDOORSMAN;  msg_id := 806;
+   end
+   if (skill == -1) then return;
+
+   variable increase := (100 - has_skill(dude_obj, skill)) / 10;
+   if (increase > 0) then
+      increase := 150 * increase / 100;
+   if (increase >= BOOK_MIN_POINTS) then return;   // engine gives >= minimum
+
+   // Perform the read with the minimum.
+   variable i;
+   for (i := 0; i < BOOK_MIN_POINTS; i++) begin
+      if (has_skill(dude_obj, skill) < SKILL_VALUE_CAP) then
+         set_critter_skill_points(dude_obj, skill, get_critter_skill_points(dude_obj, skill) + 1);
+   end
+
+   gfade_out(600);
+   game_time_advance(ONE_GAME_HOUR * (11 - get_critter_stat(dude_obj, STAT_iq)));
+   gfade_in(600);
+
+   display_msg(message_str_game(GAME_MSG_PROTO, 800));      // You read the book.
+   display_msg(message_str_game(GAME_MSG_PROTO, msg_id));   // You learn ...
+
+   set_sfall_return(1);   // remove the book, as the engine does
+end

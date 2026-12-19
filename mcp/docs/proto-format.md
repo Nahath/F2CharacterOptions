@@ -76,8 +76,9 @@ These control which right-click actions appear for the item. Required by `item_m
 
 | Proto                          | Flags (offset 20)    | ExtendedFlags (offset 24) | Decoded |
 |--------------------------------|----------------------|---------------------------|---------|
-| PID 51 — vanilla dynamite      | `0x00000000`         | `0xa0000008`              | ExtFlags: `FLAG_FLAT \| FLAG_LIGHTTHRU \| FLAG_SHOOTTHRU` |
+| PID 51 — vanilla dynamite      | `0xa0000008`         | `0x0000a800`              | Flags: `FLAG_FLAT \| FLAG_LIGHTTHRU \| FLAG_SHOOTTHRU`; ExtFlags: `ITEM_ACTION_USE \| 0x2000 \| ITEM_ACTION_PICKUP` (re-verified from master.dat bytes 2026-11-12; earlier row had the columns swapped) |
 | PID 534 — Super Dynamite inert | `0xa0000008`         | `0x0000a800`              | Flags: `FLAG_FLAT \| FLAG_LIGHTTHRU \| FLAG_SHOOTTHRU`; ExtFlags: `ITEM_ACTION_USE \| 0x2000 \| ITEM_ACTION_PICKUP` |
+| PID 206 — vanilla armed dynamite (and 532/535 Dynamite MKII, copied from 51/206) | `0xa0000008` | `0x0000a800` | same as 51 (from installed protos, 2026-12-01). The "PID 534 — Super Dynamite" row above was an abandoned test proto, since removed; 534 is now the Mutagenic Catalyst. |
 
 ## Misc item additional fields (ItemType = 5)
 
@@ -101,7 +102,7 @@ ItemType       = 5        (Misc)
 Cost           = 500
 ```
 
-## Patching in Python (build_proto_600 pattern)
+## Patching in Python (install.py build_proto_dynmk2 pattern)
 
 ```python
 OFFSET_PID       = 0
@@ -116,10 +117,18 @@ struct.pack_into(">I", data, OFFSET_COST,      new_cost)
 
 ## Internal PID vs File Number — Critical Distinction
 
-The `PID` field at offset 0 is the **internal PID**, which is NOT the same as the
-proto file number for many items.  For some items they happen to match (e.g. Leather
-Jacket: file 74, internal PID 74).  For others — particularly early armors and some
-weapons — they differ significantly.
+The `PID` field at offset 0 is the **internal PID**. It always equals the proto's
+**1-based line number in `proto\items\items.lst`** — that line number is how the
+engine (`_proto_list_str`) and the BIS mapper find the file. The **filename** is
+just whatever that line says, and it differs from the PID for exactly 14 vanilla
+items: lines 1–14 list `00000003.pro, 00000001.pro, 00000014.pro, 00000012.pro,
+00000009.pro, 00000005.pro, 00000013.pro, 00000004.pro, 00000002.pro,
+00000011.pro, 00000010.pro, 00000006.pro, 00000007.pro, 00000008.pro`. For every
+other vanilla item (15–531) line number = file number = internal PID (checked
+against all 531 master.dat protos, 2026-12-01).
+
+There is only **one** PID space: map objects, scripts and `obj_pid()` all use
+the internal PID (= list line). Only the filename differs.
 
 **Known items where file number ≠ internal PID (master.dat):**
 
@@ -143,8 +152,9 @@ weapons — they differ significantly.
 
 | Context                             | Uses         |
 |-------------------------------------|--------------|
-| `proto\items\XXXXXXXX.pro` filename | File number  |
-| MAP object `proto_pid` field (+44)  | File number  |
+| `proto\items\XXXXXXXX.pro` filename | File number (whatever items.lst line N names) |
+| MAP object `proto_pid` field (+44)  | Internal PID (= items.lst line; the mapper writes the list position) |
+| `inspect_proto` MCP tool argument   | File number (it opens `XXXXXXXX.pro` directly) |
 | SSL `PID_X` constants               | Internal PID |
 | `obj_pid(obj)` return value         | Internal PID |
 | `check_restock_item(pid, ...)`      | Internal PID |
@@ -158,6 +168,12 @@ an Explosive Rocket ammo.  Empirically confirmed: patching kisbox.int to restock
 
 **How to identify an item's internal PID:** Use the `inspect_proto` MCP tool on the
 file number.  The `PID` field in its output is the internal PID.
+
+**Correction (2026-12-01):** this doc and debugging-facts.md used to say a MAP
+object's `proto_pid` is the *file number*. It is not: it is the items.lst line
+(= internal PID), the same number scripts use. So the earlier "Power Armor,
+file 14, `proto_pid=14`" map-patch test actually placed line 14 =
+`00000008.pro` (Explosive Rocket), not Power Armor.
 
 ---
 

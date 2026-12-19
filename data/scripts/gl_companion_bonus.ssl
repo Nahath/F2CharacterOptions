@@ -1,0 +1,55 @@
+/**
+ * gl_companion_bonus.ssl
+ * Global script: re-applies script-granted companion stat bonuses (combat
+ * implant DR, Marcus's enhancement) after a companion levels up, because the
+ * engine's party level-up overwrites them. See ../headers/companion_bonus.h.
+ *
+ * Every HEARTBEAT_FRAMES frames it compares each party member's level with
+ * the level it last saw (kept in a saved sfall array, so it survives
+ * save/load). A changed level means the engine just copied a fresh stage
+ * proto over the companion, so all of his bonuses are applied once more.
+ *
+ * A companion seen for the first time is only recorded, not changed: his
+ * current stats are assumed correct. So a save where a level-up already
+ * wiped an implant bonus before this script existed is not repaired.
+ *
+ * Requires: sfall 4.x.
+ */
+
+#define SCRIPT_REALNAME "gl_companion_bonus"
+#include "../headers/define.h"
+#include "../headers/companion_bonus.h"
+
+#define HEARTBEAT_FRAMES  30
+
+procedure start;
+
+variable cb_levels;
+
+procedure start begin
+   variable members, who, pid, lvl, prev;
+
+   if (game_loaded) then begin
+      set_global_script_repeat(HEARTBEAT_FRAMES);
+      cb_levels := load_array(CB_LEVELS_KEY);
+      if (cb_levels == 0) then begin
+         cb_levels := create_array(-1, 0);
+         save_array(CB_LEVELS_KEY, cb_levels);
+      end
+   end
+
+   members := party_member_list(0);
+   foreach who in members begin
+      if (who == dude_obj) then continue;
+      pid := obj_pid(who);
+      lvl := get_npc_level(pid);
+      prev := cb_levels[pid];
+      if (lvl != prev) then begin
+         if (prev != 0) then begin
+            call cb_reapply_all(who);
+            debug_msg("gl_companion_bonus: " + obj_name(who) + " level " + prev + " -> " + lvl + ", bonuses re-applied\n");
+         end
+         cb_levels[pid] := lvl;
+      end
+   end
+end

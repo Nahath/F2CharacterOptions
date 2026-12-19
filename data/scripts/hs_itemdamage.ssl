@@ -31,8 +31,12 @@ begin
          bonus := rank;
    end
 
-   if (weapon != 0 and weapon_dmg_type(weapon) == DMG_fire) then
-      pyro := has_trait(TRAIT_PERK, dude_obj, PERK_pyromaniac_perk);
+   // Nested, not "and": SSL "and" evaluates both sides, and
+   // weapon_dmg_type(0) crashes the engine (null deref in op_metarule).
+   if (weapon != 0) then begin
+      if (weapon_dmg_type(weapon) == DMG_fire) then
+         pyro := has_trait(TRAIT_PERK, dude_obj, PERK_pyromaniac_perk);
+   end
 
    if (bonus == 0 and pyro == 0) then return;
 

@@ -39,7 +39,26 @@ Common additional headers:
 
 - `game_loaded` fires on: new game, save load, **and every map transition**.
 - `set_global_script_repeat(0)` means **every frame** (not disabled).  Use `300` for ~5 s interval.
-- SSL `and` / `or` are **bitwise** — both sides always evaluate.  Use `if (a) then if (b)` for short-circuit logic.
+- SSL `and` / `or` always evaluate both sides (see next section).
+
+## `and` / `or` do not short-circuit: never null-check and use an object in one expression
+
+We compile without `-s`, so in `a and b` / `a or b` **both** sides always run.
+`if (obj != 0 and f(obj))` still calls `f(0)` when obj is 0. Depending on the
+opcode, that is a log error (`obj_pid(0)`) or an **engine crash**
+(`weapon_dmg_type(0)`, the 2026-12-10 unarmed-attack crash; details in
+debugging-facts.md "Crashes"). Write it as separate ifs:
+
+```
+// WRONG                                   // RIGHT
+if (obj != 0 and obj_pid(obj) == P) then   if (obj != 0) then begin
+   ...                                        if (obj_pid(obj) == P) then ...
+                                           end
+```
+
+With an `else` branch, compute a flag first (`v := 0; if (obj != 0) then
+v := ...; if (v) then ... else ...`). The same applies inside `#define` macros
+and to `x == 0 or f(x)`. Check with `python tools/check_null_guard.py`.
 
 ## Compiling all scripts (build.bat)
 

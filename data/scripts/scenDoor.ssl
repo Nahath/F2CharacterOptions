@@ -1,6 +1,6 @@
 #include "sfall.h"
 
-#define PID_SARGT_KEYCARD (601)
+#define PID_SARGT_KEYCARD (533)   // = install.py KEYCARD_PROTO_ID; items.lst line number = proto number
 #define LVAR_unlocked     (0)
 
 procedure start;

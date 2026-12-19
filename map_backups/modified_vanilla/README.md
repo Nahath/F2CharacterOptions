@@ -16,3 +16,9 @@ master.dat/patch000.dat (byte-identical to the modded install's).
 | DEPOLVB, ENCPRES, GECKJUNK, REDMENT, VCTYDWTN .cfg | Mapper .cfg files only (these maps don't ship a .cfg) |
 
 To restore one, copy it back into `F2Modding/Fallout 2/data/maps/`.
+
+## Re-modified on purpose (2026-11-12)
+`F2Modding/Fallout 2/data/maps/ARTEMPLE.MAP` is loose again: vanilla Arroyo
+Temple plus two ground items for in-game testing — vanilla Dynamite (proto 51,
+tile 18491) and Dynamite MKII (proto 532 since 2026-12-01, was 536; tile 18493), both next to the entry
+tile 18492. Unscripted (sid -1). Delete the loose file to return to vanilla.

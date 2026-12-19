@@ -1236,3 +1236,234 @@ byte-identical to master.dat.
 Consequences: EXPTNL2's exit grid still points to ARTEMPLE, but ARTEMPLE no
 longer has the return grid; Mutant Overlords are no longer on Military Base.
 Custom maps (EXPTNL*, ZZWALLTST, backups, TMP$MAP#.MAP) untouched.
+
+## 2026-11-06: .sav files taken out of commit; steal-only death cleanup for ALL NPCs
+- Amended commit (now aadf36f) to drop the 25 runtime .sav proto files (still on disk, untracked).
+- Old state: only Doc Andrew had cleanup (vcandy.ssl destroy_p_proc), and it
+  destroyed EVERY Super Stimpak on him or on his death tile, not just injected ones.
+- New: hs_useskill.ssl records each NPC's pre-injection count per PID in saved
+  sfall array "steal_only_orig" (key sid*1000+pid, value orig+1; caps via
+  item_caps_total). New hs_stdprocedure.ssl (HOOK_STDPROCEDURE, destroy_proc,
+  before-execution event) destroys only units above the original count,
+  death tile first (overkill drop), then inventory. Caps: ground money
+  charges reduced / inventory item_caps_adjust. Andrew's custom block removed
+  (destroy_p_proc back to vanilla body). All 24 NPC script sources confirmed
+  to define destroy_p_proc. Added to install.py DAT_SCRIPTS; installed;
+  f2mod.dat contents verified. NOT tested in game. NOT committed.
+- Engine facts verified from fallout2-ce source: itemAdd merges identical
+  items into one stack; rm_obj_from_inven removes 1 unit; itemDropAll on
+  death anims 30/31 drops every unit separately (money as one object w/
+  charges) before critterKill; critterKill removes the script, doesn't run
+  destroy_p_proc.
+- Existing bug found (not fixed, flagged): hs_useskill count_pid counts
+  inventory STACKS not units, so inject() adds more on every reopen of the
+  steal window (2 Super Stimpaks merge into 1 stack -> next open adds 1 more).
+- Old saves where injection already happened will record injected items as "original".
+
+## 2026-11-06: refill bug fixed (steal-only items are now one-time)
+- count_pid now returns obj_is_carrying_obj_pid (unit total, not stack count).
+- remember_orig returns 1 only on the first steal attempt per NPC/item;
+  inject, inject_weapon, Ascorti caps top-up and Jubilee painting now run
+  only then. Reopening the steal window never refills. Compiled, installed,
+  f2mod.dat verified. Not tested in game, not committed.
+- User is deleting all saves; old-save caveat is moot. It cannot recur:
+  every injection now records first, and the record is stored in the same
+  savegame as the injected items.
+
+## 2026-11-06: Brute Force debug msgs removed; Dynamite MKII art redone (inven + ground)
+- hs_combatdamage.ssl: removed both "BF:" display_msg lines (crit branch gone). Compiled, installed, verified in f2mod.dat.
+- Dynamite MKII art: previously only the inven sprite was darkened (plain RGB
+  nearest-palette remap @70%, 122 -> 72 distinct colors = lost detail); the
+  ground sprite was vanilla. install.py now builds BOTH via build_dynmk2_art():
+  darken 70%, then fit to palette with DARKEN_METHOD ("rgb" | "lab" | "dither",
+  default "dither" = CIELAB match + 60%-damped Floyd-Steinberg), never mapping
+  to color-cycling indices 0/229-255. New art\items\DYNMK2.FRM (items.lst idx
+  192, ground FID 0x000000C0, written to proto 600 offset 8) + art\inven\DYNMK2.FRM
+  (inven.lst idx 367). Verified from installed f2mod.dat: proto FIDs resolve,
+  same size/header/transparency mask, 0 cycling pixels, inven 89 colors.
+- Comparison sheet of methods: scratchpad compare.png. User to pick method.
+- Generative AI image tools judged unsuitable: output isn't palette-indexed
+  (must be re-quantized anyway) and they redraw rather than preserve pixels.
+- Not tested in game. Not committed.
+
+## 2026-11-06: WHY the Dynamite MKII inventory art looked wrong (root cause)
+User corrected my premise: the ugly art came from the MANUAL steps, and they
+recall the darkening script "wasn't working." Evidence found:
+- Loose files in `Fallout 2/data/art/inven/` dated 2026-03-21: DYNMK2.frm,
+  DYNMK2ON.frm (manual bmp2frm output, byte-identical to WorkingFolder copies;
+  render shows badly garbled colors/outline), INVEN.LST (369 entries:
+  DYNMK2.FRM @367, DYNMK2ON.FRM @368), dynamit.frm/dynon.frm (identical to vanilla).
+- Load order (ddraw.ini comment): master_patches > critter_patches >
+  mods_order.txt; fallout2.cfg master_patches=data. So loose data\ files beat
+  f2mod.dat. Proto 600 inven FID 367 resolves to DYNMK2.FRM in both lists, so
+  the game has ALWAYS shown the loose manual FRM; the script's darkened FRM
+  (bundled in f2mod.dat since the first commit) was never visible.
+  step_cleanup_loose / LEGACY_FILES never removed these art files.
+- Timeline: manual art work 2026-03-18 (work/inven) and 03-21 (WorkingFolder,
+  bmp2frm), alongside an earlier "super dynamite" proto 534/535 approach. The
+  darkening code first appears in git at the 2026-05-11 initial commit; no
+  evidence either way of it existing before March (pre-git, transcripts gone).
+- Not yet acted on: proposed recycling the loose DYNMK2.frm/DYNMK2ON.frm/
+  INVEN.LST (+ redundant dynamit/dynon). Must check whether anything uses
+  inven index 368 (DYNMK2ON) before removing the loose INVEN.LST.
+
+## 2026-11-12: loose art override removed; Dynamite MKII/key card renumbered; test dynamite on ARTEMPLE
+- Recycled loose data\art\inven\ DYNMK2.frm, DYNMK2ON.frm, INVEN.LST, dynamit.frm, dynon.frm
+  (verified no proto in f2mod/master/patch000/loose uses inven slot 368 first).
+- ROOT CAUSE #2: engine resolves item protos by LINE NUMBER in proto\items\items.lst
+  (_proto_list_str, no filename fallback). Loose items.lst (2026-03-21) had 535 lines,
+  so protos 600/601 could never load. User chose renumber: Dynamite MKII 600->536,
+  key card 601->537 (msg IDs 53600/53601, 53700/53701). install.py now builds
+  items.lst (master 531 + legacy 532-535 + 536 + 537), bundles it AND writes it loose;
+  loose pro_item.msg now gets all pro_item patches (key card name had been shadowed
+  too); npcSargt.int/scenDoor.int added to LOOSE_SCRIPTS (old loose copies had PID 601
+  and override the DAT). LEGACY_FILES removes loose 00000600/601.pro. verify_f2mod
+  MCP tool updated to proto 536. All verified from installed files.
+- OPEN BUG (flagged, not fixed): loose data\scripts\scripts.lst (Jun 9) overrides the
+  DAT list; its index 1303 = old DYNMK2.int (Super Dynamite), so Dynamite MKII's
+  ScriptID 1303 runs the OLD script, not dynamitemk2.int. Also leftovers from the March
+  attempt: loose DYNMK2.int, DYNMK2ON.int, gl_superdyn.int (global script making
+  534/535 explosive via item_make_explosive). Also installer's DAT scripts.lst appends
+  names without ".int" (e.g. "dynamitemk2") -- unverified whether the engine accepts that.
+- ARTEMPLE.MAP: vanilla + proto 51 at tile 18491 and proto 536 at 18493 (entry tile 18492),
+  92-byte misc records cloned from vanilla ground-misc convention (flags 0xa0000008 =
+  proto Flags @ offset 20, sid/script -1). Verified: 569 objects, walk ends at EOF, all
+  567 originals byte-identical. Map-placed MKII is unscripted (test is for art/pickup).
+- Engine facts confirmed: objects section = total, then for each of 3 elevations
+  count + objects (the old "8-byte trailer" = empty e1/e2 counts); map load never
+  auto-attaches a proto's script when sid=-1; no tile-order requirement on load.
+- proto-format.md PID 51 row had Flags/ExtFlags columns swapped -- fixed.
+- Not tested in game. Not committed.
+
+---
+## 2026-11-23: Sidequest proposal — Melchior's vial / Dr. Henry / enhanced Marcus (proposal only, nothing implemented)
+- Doctor = Dr. Henry, scripts/NCR/SCHENRY.SSL (NCR1 lab; talks only at HENRY_LAB_TILE; Node016 when GVAR_NCR_HENRY_HYPO is HYPO_GIVEN/USED).
+- Melchior = scripts/BASE/ECMELCHR.SSL; destroy_p_proc is empty apart from inc_evil_critter.
+- **Engine fact (fallout2-ce party_member.cc, _partyMemberCopyLevelInfo):** companion level-up copies baseStats, bonusStats and skills from the next stage proto into the companion's proto. Any set_critter_extra_stat bonus is overwritten on level-up, so a permanent bonus has to be re-applied after each level-up. This may also affect the existing companion implant DR bonuses (flagged to user, not fixed).
+- Unmodded stats: Marcus stage 5 (critter file 333) HP205 AP13 AC29; Cassidy max is stage 4 (file 341) HP128 AP10; APA MKII (item 349) AC35, DT/DR normal 18/60.
+- Armor proto file offsets: AC@57, DR[7]@61, DT[7]@89, perk@117 (checked against T-51b: AC25, 12/40).
+
+### 2026-11-23 (cont.): sidequest implemented (not tested in game, not committed)
+- Mutagenic Catalyst = item proto 538 (from 329, Hypo art fedhypo.frm idx 364). Melchior's MBASE34.MAP inventory is patched by install.py (build_map_mbase34) into f2mod.dat; verified byte-exact (+96 bytes, inv_count 3->4).
+- schenry.ssl (vanilla source, project headers) has the quest dialog; msg 200-209.
+- gl_companion_bonus + companion_bonus.h re-apply implant DR and Marcus's enhancement after level-ups. The engine copies stat indices 0-32 from the stage proto on level-up, and sfall writes party-member extra stats into that shared proto. Details in mcp/docs/perks-implants.md.
+- Map object ID uniqueness is not enforced; install.py picks max+1 from a loose scan (upper bound), got 16385.
+- Installed sfall is 4.4.9.1.
+
+## 2026-11-23: Review pass of the sidequest (docs-driven)
+Verified:
+- MBASE34.MAP full sequential walk (scratchpad fullwalk.py, fallout2-ce load order): vanilla and patched both consume exactly to EOF; 4036 objects (e0 2167, e1 1869, e2 0); script extents' length fields equal their counts. Script slots must be sized by EACH slot's own SID type (spatial 72, timed 68, else 64) — unused extent slots hold stale SIDs of other types. Objects section = total, then count+objects for all 3 elevations (the "8-byte trailer" in map-geometry.md is likely the e1/e2 counts of 0).
+- Vanilla map objects store their proto's Flags verbatim (Melchior's weapon 118 and misc 462: 0xA0000008 = proto flags; ammo 39: 0x8 = proto flags). Misc extra = proto's charges verbatim (462: 0x06060606). CHANGED install.py: catalyst flags now copied from proto (0xA0000008, was 0x8). Charges left 0 (power type -1, never read).
+- Only diffs vs vanilla map: Melchior inv_count byte (303231) and the 96-byte insert. Melchior's script (ECMELCHR) never touches his inventory.
+- sfall op_get_npc_level (Objects.cpp): compares the arg with members[i].object->protoId (full PID) and returns partyMemberLevelUpInfoList[j*3]; -1 if not found.
+- Doctor scripts' implant sequences (+5 tier1, -5/+10 upgrade) match cb_apply_implants' else-if.
+- schenry.msg 200-209 all added (no collisions). items.lst line 538 OK. Recompiled .int identical to bundled.
+Found, not fixed:
+- MCP inspect_proto reads Flags/ExtendedFlags at 16/20; per proto-format.md they're at 20/24 (it printed Flags=0x0, Ext=0xa0000008 for 538; real Flags=0xA0000008, Ext=0x0000B000).
+- inventory-editing.md's "never copy raw proto flags" rule conflicts with vanilla practice for sane protos (see above).
+- RPU itempid.h defines PID 538 as PID_ABBEY_TECHMANUAL1 (same pattern as 536/537); only matters if RPU is ever installed.
+- Catalyst inherits serum's ExtFlags 0xB000 (Use On): using it on a critter does nothing (no script).
+
+## 2026-11-23: Fixed inspect_proto + flags docs
+- mcp/server.py _parse_item_proto: LightDistance/LightIntensity now uint32 @12/@16, Flags @20, ExtendedFlags @24 (were uint16 @12/@14, @16, @20). Tested: 536 -> 0xa0000008/0xa800 (matches proto-format.md), 538 -> 0xa0000008/0xb000. MCP server must be restarted to pick it up.
+- inventory-editing.md: flags rule rewritten (copy proto Flags when sane; garbage like 0xffffefff -> 0x8); added Misc charges note. map-format.md: +36 flags row, callout and recipe line updated to match.
+- Use On (question only, not changed): fallout2-ce _proto_action_can_use_on = (proto extendedFlags & 0x1000) || item is Drug. Catalyst is Misc, so clearing 0x1000 (0xB000 -> 0xA000, the engine's default for new items) removes it. Proto is read at runtime, so existing vials would change too.
+- 2026-11-23: Use On REMOVED from catalyst: build_proto_catalyst clears ExtFlags 0x1000 (now 0xA000). Reinstalled; f2mod.dat and loose 538 match; MBASE34 walk still clean.
+
+## 2026-11-23: Research — who could fit robot-companion armor plating (no code)
+Robot companions: Skynet = robobrain (Sierra, wcbrnbot; PID_BRAINBOT/ROBOBRAIN_*), Cyberdog (Dr. Henry's Cyber-Hound, NCR, scrobo), K-9 (Navarro, cck9; built by Dr. Schreber, ccdoctor 178; motivator part via Raul).
+Candidates (from vanilla dialog text, dumped to scratchpad/dialog): Crockett (fccrocke, SF, hardens power armor — only vanilla armor upgrader), Quincy (ccquincy, Navarro maintenance chief: "we repair pretty much anything"), Dr. Schreber (K-9's maker), Dr. Henry (Cyberdog's owner), Valerie (vcmainwk, Vault City mechanic in metal armor, repairs + pistol upgrades), Skeeter (gcskeetr, Gecko, repair + weapon upgrades), Smitty (dcsmitty, Den, mechanic/junkyard), Eldridge/Algernon (New Reno weapon upgraders), Vic (repairs). Note "plating" grep hit in mcvegeir was a false positive ("contemplating").
+
+## 2026-11-24: Emperor computer "robot armor plating" idea — feasibility research (no code)
+- Emperor terminal = FSEMPTER.SSL / fsempter.msg (vanilla source in F2Modding/scripts/SANFRAN). RP 2.3.3 source identical in this respect.
+- NO robot armor plating entry exists in vanilla or RP, and no "too complicated" line. Database: Biology (Botany/Genetic/Xeno), Chemistry (Fuel and derivatives / Polymers), Physics (Exploration/Theory), History. Only skill-gated data: Chemistry > Fuel (Node018: skill_success(SCIENCE, -100); fail = msg 191 "You're not quite sure what all of this means."). Polymers (Node019, msg 195, polymeric combat armor) has no check. Hacking: NodeHack Science roll, >=115 avoids alarm.
+- Party checks available: Vic_In_Party, Myron_In_Party, Robobrain_In_Party (PID_BRAINBOT; one PID for all brains in vanilla). Skynet = robobrain with GVAR_BRAIN_BOT_BRAIN == BRAIN_CYBERNETIC.
+- Conclusion: feasible with plain dialog scripting (same approach as schenry: vanilla source + new nodes/msg). Open: which menu, what the info unlocks, whether other robobrain brains count, whether presence vs companion skill.
+
+
+## Emperor robot-plating entry: decisions (2026-11-29)
+- New entry under Physics in FSEMPTER (vanilla has none; to be added).
+- Only Skynet (robobrain with GVAR_BRAIN_BOT_BRAIN == BRAIN_CYBERNETIC) counts as the robobrain science helper.
+- Companion presence in party is sufficient (no companion skill check).
+- Installer NPC still undecided. Excluded by user: Navarro (Quincy, Schreber) and Hubologist complex (Crockett - FCCROCKE 'San Fran ELron map').
+  Remaining candidates: Valerie (VC), Skeeter (Gecko), Smitty (Den), Eldridge/Algernon (New Reno), Dr. Henry (NCR1), Vic.
+- Next: user picks the installer NPC and what the Emperor data unlocks; then message text.
+
+- 2026-11-29: User requested robot plating via Valerie (VC) and Skeeter (Gecko): opening-dialog option gated on Emperor research done + an un-upgraded robot companion in party; $3000, 2 days; dogs also get armor piercing on bite (mechanic mentions teeth afterwards); Emperor success text says find a skilled mechanic; Vic float after Emperor dialog: "I'll bet we could get that armor installed in my daughter's shop". Pending: defense amounts, AP strength, what happens during 2 days (user clarifying). Plan: extend companion_bonus.h (re-apply after level-up), AP via hs_combatdamage or a damage hook.
+
+## 2026-11-29: Robot armor plating IMPLEMENTED (installed, not tested in game, not committed)
+- Balance analysis + numbers: mcp/docs/robot-plating-balance.md; model in tools/plating_balance (final_report.py reproduces final_report.txt).
+  Skynet DT+3/DR+5/AC+15; Cyberdog DT+18/DR+30/AC+25; K-9 DT+12/DR+15/AC+30 (all damage types but EMP).
+  Bite: Cyberdog keeps 30% target DT, -40 DR; K-9 keeps 70% DT. Cyberdog can't reach ~0.93x Goris with AP alone (0.80x avg); K-9 0.91x avg but 1.09x at PL23-24.
+- Engine facts verified (fallout2-ce): attackComputeDamage order (mult, /div, /2, difficulty, -DT, DR%); unarmed punch/kick 1..(2+MD), 3 AP; to-hit cap 95; crit = delta/10 + crit stat; torso crit tables (man/robot/dog/deathclaw/SM); _partyMemberIncLevels reads level_pids[level] AFTER increment (first listed stage never used); _adjust_ac adds armor to bonus stats; DR cap 90 (EMP 100).
+- sfall HOOK_SUBCOMBATDAMAGE replaces the engine damage loop for ALL attacks (no return = 0 damage) -> NOT used. Bite done in hs_combatdamage by recomputing the unarmed hit (args: arg4 flags, arg6 weapon, arg8 mult, arg9 bullets).
+- Files: data/headers/robot_plating.h (constants, sfall globals RbPlRsch/RbPlSkyn/RbPlCdog/RbPlK9__, eligibility macros); companion_bonus.h (cb_add_plating, cb_apply_plating in cb_reapply_all, cb_plate_install); hs_combatdamage.ssl (bite, Tactician applied on top); fsempter.ssl (Physics menu option 300 -> NodePlate, header 311, msgs 300-311, Vic float 310 after dialog when research first read); vcmainwk.ssl (option 400 in Node009 + Node027, msgs 400-409); gcskeetr.ssl (option 800 in Node009, msgs 800-809). Copied vanilla SANFRAN.H/GECKO.H to data/headers. install.py: 3 ints in DAT_SCRIPTS, 3 msg patches.
+- Decompile vs shipped: ported patch000-only behavior (Skeeter destroy_p_proc drops fuel cell controller if not traded; Node006 destroys plasma transformer; Valerie Node038 option 257 -> Node033). Remaining diffs = project header macros (SF rep fix amounts in Emperor, day/night hours 7-18 vs 6-18 for Valerie, reaction/karma macros, Swift Learner XP display) -- flagged to user.
+- Installed: f2mod.dat 44 files; ints byte-identical to data/scripts builds; msgs complete, no dup IDs; no loose overrides.
+- Next: user tests in game. MCP server restart needed for doc index / inspect_proto fix.
+
+## 2026-11-30: Robot plating static verification (no code changes)
+- Recompiled hs_combatdamage/fsempter/vcmainwk/gcskeetr/gl_companion_bonus/schenry: byte-identical to installed; all match f2mod.dat; no loose overrides.
+- All msg ids referenced by the three dialog scripts exist in DAT msgs (fsempter dup 100-102 is vanilla).
+- Critter proto damage type (file offset 412, after body 400/exp 404/kill 408) = 0 for Cyberdog/K-9/Goris stages -> hook's normal DT/DR correct.
+- Vanilla precedent for time skip inside dialog node: DCSMITTY Node012 (gfade_out + game_time_advance).
+- Remaining: in-game test; commit on request; MCP restart; user decisions on Cyberdog damage shortfall + header-macro side effects.
+
+## 2026-11-30: Start-map dynamite request -> already in place (no changes)
+- Re-verified ARTEMPLE.MAP (loose): proto 51 @18491, proto 536 @18493, entry tile 18492. No .SAV caches in data/maps.
+- Still open: MKII on map unscripted; loose scripts.lst idx 1303 = old DYNMK2.int. Awaiting user.
+
+## 2026-11-30: Cleanup analysis (findings only; awaiting user decisions)
+- Dynamite MKII broken end to end: loose scripts.lst (== patch000 list + 4 lines) idx 1303 = DYNMK2.int (empty start) so proto 536 'use' does nothing; dynamitemk2.ssl itself: explosion(tile,elev,0) -> min=max=0 dmg (fallout2-ce opExplosion: min=1 unless max==0), set_dynamite_damage only patches armed-dynamite constants (sfall Explosions.cpp, reset on load) so it buffs ALL normal dynamite; fixed 10s fuse while held. No vendor since b9ee78b. ARTEMPLE copy sid -1.
+- Super Dynamite leftovers live: loose protos 532 (RidiculousPistol, weapon), 533 (no name), 534/535 Super Dynamite; loose DYNMK2.int/DYNMK2ON.int/gl_superdyn.int (+.ssl); gl_superdyn auto-runs (GlobalScriptPaths=scripts\gl*.int); installer appends DYNMK2ON to DAT scripts.lst.
+- Heave Ho Perks.ini [35] never written (memory corrected).
+- Loose data\data: CITY.TXT, karmavar.txt, VAULT13.GAM == master.dat, override patch000 fixes (VAULT13.GAM lacks GVAR 695 GVAR_PATCH_INVAIDITATOR; karmavar prizefighter gvar; CITY.TXT entrance coords). MAPS.TXT = master + EXPTNL 151-154 (reverts patch000 line 500 saved=No). Other data\data files identical to master (redundant).
+- Installer: scripts.lst built from master.dat (patch000 has own list; names identical, local_vars comments differ at 32 idx). DIALOG msgs not in patch000 (ok). fcdrfung build already contains patch000's gvar 361 fix; rcdrjohn patch000==master.
+- EXPTNL1-4 unreachable (ARTEMPLE grids vanilla; no worldmap/city entry): Sargeant/key card 537/scenDoor and Mutant Overlord placements unreachable. list_map_objects fails on EXPTNL.MAP (inventory item type 255 at obj 3). npcSargt creates key card via script (data-file rule).
+- get_script is 1-based (sfall docs; hs_useskill uses +1 correctly); debugging-facts.md says 0-based (wrong). scripts-lst.md says engine ignores local_vars (unverified).
+- Junk: data/scripts *.bak, *_stub.ssl, stub_*.ssl, kladwtwn.ssl/.int; root '-o', ocGoris*, sfall.cfg (stale: gl_klamath, data\scripts paths), dat_*.py, debug_bookcase.py, WallDisplay.png; game data/scripts pngs, define_extra.h, sfall.h; map backups + TMP$MAP#.MAP + ZZWALLTST; empty data/critter.dat dir; art/tiles/grid000.FRM differs from master (purpose unknown).
+
+## 2026-12-01: MAPS.TXT rebuilt, Dynamite MKII rebuilt, docs corrected (not tested in game, not committed)
+- MAPS.TXT (loose data\data) = patch000.dat copy + EXPTNL [Map 151]-[Map 154] block (restores patch000 line 500 saved=No). Backup of old file: scratchpad MAPS.TXT.before.
+- Dynamite MKII now on the engine explosive path (sfall Explosions.cpp + fallout2-ce proto_instance.cc/queue.cc, fetched 2026-12-01): arming swaps pid in place (FID unchanged), damage looked up by ARMED pid, custom list cleared on game reset, Demolition Expert +10 applies, vanilla dynamite 30-50.
+  - 536 inert (from 51) and NEW 539 armed (from 206): Misc, ScriptID -1, cost 1000, TextIDs 53600/53601 and 53900/53901. items.lst now 539 lines.
+  - Art: inven DYNMK2.FRM (idx 367), NEW inven DYNMK2ON.FRM (idx 368, darkened DYNON.FRM), ground DYNMK2.FRM (idx 192).
+  - data/scripts/gl_dynamitemk2.ssl/.int (DAT): item_make_explosive(536, 539, 60, 100) when game_loaded.
+  - Vendor: vanilla KLADWTWN.MAP Kisbox is UNSCRIPTED (sid/script_index -1) so klam_sajag_box_obj is never set; Sajag's barter = his own inventory. install.py build_map_kladwtwn adds 3 x 536 to Sajag (critter 0x01000038, script idx 80). Built map = master + inv_count+1 + 96 inserted bytes only (verified).
+  - install.py: _add_to_critter_inventory() generic helper (MBASE34 output byte-identical to before); CUSTOM_SCRIPTS_LST_LINES (1303/1304 'reserved.int' placeholders, npcSargt local_vars=1 (was 0, script uses LVAR 0), scenDoor local_vars=1; all with .int); LEGACY_FILES += DYNMK2.int, DYNMK2ON.int, gl_superdyn.int.
+  - Loose scripts.lst lines 1303-1306 replaced with the same lines (head still == patch000; no trailing newline).
+  - Recycled: game data/scripts DYNMK2.int/.ssl, DYNMK2ON.int/.ssl, gl_superdyn.int/.ssl; repo data/scripts/dynamitemk2.ssl/.int; F2Modding/scripts/CUSTOM DYNMK2.SSL, DYNMK2ON.SSL, gl_superdyn.SSL, temp.ssl, compile.bat.
+  - ARTEMPLE test MKII (sid -1, proto 536) now uses the working design.
+- Engine facts verified (fallout2-ce scripts.cc): scripts.lst name = text before '.int' (line without .int gets NO name; >13 chars fails load); '# local_vars=N' IS used (localVarsCount); scripts loaded lazily. So installer's old appended lines (no .int) were broken, masked by the loose list.
+- Items: internal PID == items.lst line for all 531 vanilla items; filename differs only for lines 1-14. Map proto_pid = internal PID (docs said file number -- wrong).
+- tools/map_objects.py walker fails on vanilla KLADWTWN.MAP too (item type 255 at abs 83156, record misaligned by 4) -> walker bug, not EXPTNL.MAP damage. Not fixed.
+- mcp/server.py verify_f2mod: checks 536/539 ScriptID -1, gl_dynamitemk2.int presence, lists loose files shadowing f2mod.dat. MCP server needs restart to load it.
+- Docs fixed: debugging-facts (get_script 1-based, load order, MKII section, PID rule, black-screen re-assessment), scripts-lst.md (rewritten), map-format (+64 sid/+68 script_index, proto_pid, Kisbox RPU-only, recipe), proto-format (PID vs file number, rows), inventory-editing (Sajag current state).
+- Open: legacy protos 532-535 (decision #2), loose data\data CITY.TXT/karmavar.txt/VAULT13.GAM master copies, installer DAT scripts.lst from master (local_vars differ at 32), junk files, Heave Ho (STR=0, Ranks=1 never written), MKII quantity 3 (chosen, unspecified), in-game test of MKII (arm, drop, detonate damage, Sajag barter on a fresh Klamath visit).
+
+## 2026-12-01 (later): cleanup, Heave Ho removed, map tool fixed (not tested in game, not committed)
+- RENUMBERED custom items: Dynamite MKII 536->532, key card 537->533, Mutagenic Catalyst 538->534, armed MKII 539->535; msg IDs 532xx-535xx. Old loose 532-539 .pro recycled (532 RidiculousPistol, 533, 534/535 Super Dynamite gone). Updated install.py constants (LEGACY_ITEM_PROTO_IDS removed; LEGACY_FILES += loose 536-539.pro), gl_dynamitemk2/npcSargt/scenDoor/schenry .ssl (recompiled), ARTEMPLE.MAP test item proto_pid 536->532 (backup scratchpad ARTEMPLE.MAP.before_renum), mcp/server.py, docs. items.lst = 535 lines. No map references any item > 535 (verified with the fixed walker).
+- Installer: scripts.lst base = patch000.dat (rpu.dat if present); identical list written loose (no trailing newline). Loose pro_item.msg = the DAT copy (built from master.dat + patches each install); step_update_msg removed.
+- Recycled loose data\data files identical to master.dat (AI.TXT ... quests.txt, incl. CITY.TXT/karmavar.txt/VAULT13.GAM) -> patch000 versions now used. Only MAPS.TXT remains.
+- Recycled 65 junk files: repo data/scripts .bak/stub/kladwtwn; root -o, ocGoris*, sfall.cfg, dat_*.py, debug_bookcase.py, WallDisplay.png; game data/scripts pngs + define_extra.h + sfall.h; map backups, TMP$MAP#.MAP, ZZWALLTST.*, ZZTESTGD.edg, master-identical KLADWTWN/RAIDERS2/REDDTUN .cfg; art/tiles/grid000.FRM (= BIS mapper f2_res.dat's copy, overrode game's); empty data\critter.dat dir; old superdyn tooling, WorkingFolder/work DYNMK2 art, tools/create_dynamitemk2_proto.py.
+- Heave Ho dropped: sfall\Perks.ini recycled, ddraw.ini PerksFile commented out (vanilla default), memory updated.
+- MAP TOOL FIXED (tools/map_objects.py): objects header located exactly by parsing the scripts section (5 lists, ceil(n/16) extents x 16 records + 8; record 64, Spatial 72, Timed 68); objects read per elevation (total, then count+objects for each of 3 elevations — the old 'total==e0' scan broke on multi-elevation maps); scenery extras Door +4, Stairs/Elevator/Ladders +8 (old all-0 was wrong); exit grids = misc pid 0x10-0x17; proto lookup through loose data + f2mod + patch000 + master; inventories returned nested; walk must end exactly at EOF. Verified: all 155 master.dat maps, EXPTNL1-4, ARTEMPLE, patched KLADWTWN/MBASE34. ITEM_SIZE_OVERRIDE hack removed. mcp list_map_objects: finds maps in DATs, elevation + inv columns, show_inventory, proto filter matches inventory items. Docs (map-geometry, map-format) corrected. Backup of old module: scratchpad map_objects.py.before.
+- Not done: tools/add_map_critter.py still has its own heuristic header scan (single-elevation only). MCP server restart needed for new tools.
+
+## 2026-12-01 (later): add_map_critter.py fixed; perk list compiled
+- tools/add_map_critter.py rewritten on map_objects (exact parse, any elevation, clone inserted after source's full extent incl. inventory -- old version spliced it INSIDE the source's inventory and copied inv_count; updates total + that elevation's count; --copy-inventory optional; re-walk self-check before write; --elevation, --game-root). Tested on scratch copies: EXPTNL (tile 16928 -> 16930, empty and with inventory) and MBASE34 elevation 1. Live maps untouched.
+- Perks in the mod (from source): NEW fake perks Fast Reload (any level), Mass Lobber (ST>=5, L>=9), Tactician (CH>=6, L>=12), Brute Force (L>=24) [gl_fastreload, hs_calcapcost, hs_combatdamage]; CHANGED Bonus HtH Damage (+2/rank on top of engine's +2 => +4), Bonus Ranged Damage (+1/rank on top => +3), Pyromaniac (fire weapon min/max x1.4) [hs_itemdamage], Thief (gates custom steal system, hs_useskill) + perk.msg 1103/1105/1202/1206; companion implants (vcandy/rcdrjohn/fcdrfung) apply Dermal/Phoenix implant perks to companions; Heave Ho dropped. None verified in game.
+
+## 2026-12-01 (later): Comprehension book minimum (not tested in game, not committed)
+- Researched book reading: fallout2-ce _obj_use_book (increase=(100-skill)/10; <=0 -> msg 801; Comprehension x150/100; skillAddForce per point = proto skills[]+1, refused at skill>=300; fade, (11-IN)h, map_update, msgs 800+802..806; book consumed). sfall Books.cpp only replaces the lookup (BooksFile unset here).
+- NEW data/scripts/hs_useobj.ssl/.int: dude + Comprehension (perk 81) + not in combat + vanilla book pid (73/76/80/86/102); if vanilla gain < 2, performs the read with 2 points itself and returns 1; else engine path.
+- install.py: DAT_SCRIPTS += hs_useobj.int; perk.msg 1182 (= 1101 + perk id) adds '  Also, books will always give at least two skill'. Installed; verified hs_useobj.int and 1182 text in f2mod.dat.
+- Doc: mcp/docs/perks-implants.md section added.
+- Open: '2' implemented as 2 skill points (tagged = +4%); map_update not replicated; game_time_advance processes queue; needs in-game test (read a book with skill > 80 and Comprehension).
+- Comprehension text: closing period added (user confirmed the rest of the design). Reinstalled, verified.
+
+## 2026-12-10: Unarmed-attack crash fixed (see root CURRENT_SESSION.md)
+- hs_itemdamage.ssl called weapon_dmg_type(0) on unarmed player attacks (SSL `and` not short-circuit) -> crash in op_metarule_ (fallout2.exe+0x59781). Fixed with nested ifs, reinstalled. Engine fact: op_metarule METARULE_W_DAMAGE_TYPE does not null-check its object.
+
+## 2026-12-18: Steal fix confirmed in game
+- hs_steal.ssl ret0 1 on success (was 2): user confirmed item moves. Pre-roll carry-weight check (over limit -> inventry.msg 25, ret0 2, no roll, no session penalty) installed but NOT verified in game. See mcp/docs/debugging-facts.md "HOOK_STEAL return values". Not committed.

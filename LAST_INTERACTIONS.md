@@ -1,11 +1,16 @@
 # Last Interactions
 
 ---
-**User:** What are the options for accessing Claude remotely. i.e. this Claude is working from my home PC. Is there a way to see output and give commands from another device while still doing the work on this machine?
+**User:** OK, there must have been a reason you chose 2. We don't have access to your exact reasoning, but take a deeper look to see if you can find a reason you may have thought this or some side effect we may have just created.
 
-**Assistant:** Yes — Claude Code's built-in Remote Control: run `/remote-control` in the current session (keeps conversation history), or start a new session with `claude remote-control` (URL + QR code) / `claude --remote-control` (interactive). Connect from another device via the session URL, the QR code, or Claude app > Code tab. Work stays on the home PC (files, tools, MCP servers); the PC must stay on and reconnects after sleep. Requires claude.ai login (/login), not an API key or Bedrock; disabled if CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC or DISABLE_GROWTHBOOK is set. Not the same as --teleport (pulls a cloud session down). Generic alternatives: remote desktop (Chrome Remote Desktop, RDP, etc.) or SSH into the PC and run claude in a terminal. Source: https://code.claude.com/docs/en/remote-control
+**Assistant:** No sourced reason found: the original hs_steal (5f5bd16) documented 1=success, 2=fail silently; the c96ad76 rewrite notes assert '2=success (item transferred)' with no source and it was pending test. Likely a misreading of the sfall doc line. Side effects of 1 (from fallout2-ce inventory.cc): items move, Thief-perk injected items now really obtainable (cleanup still correct), XP only at window close if never caught, capped 300-Steal, none from party members; over-weight success shows our 'You steal' plus the weight message, item stays, session penalty still +1 (flagged). Docs updated; no code changed.
 
 ---
-**User:** Going to get back to the fallout 2 mod. For now, I'm going to shelve the extra map stuff, though I want to get back to it. Since it's been a while, I would like two things: 1. A list of all changes made. 2. A list of issues or intended changes I've said I want to do but haven't been imlemented
+**User:** Yes, I would like the script to check before rolling.
 
-**Assistant:** Gave (1) changes list: power armor ST cap 14, Goris robes, Dynamite MKII item, companion implants (3 doctors, robots excluded), custom steal formula + NPC steal table, Thief-perk steal-only items for 24 NPCs, perks (Fast Reload, Mass Lobber, Tactician, Brute Force, buffed Bonus HtH/Ranged, Pyromaniac), Sargeant key card door, Mutant Overlord critter (uncommitted), mantis stub, installer rewrite to f2mod.dat; plus tooling/map work. (2) Open items: Dynamite MKII has no vendor (Golden Gecko sale removed with Klamath patch), Mutant Overlords on MBASE12/MBCLOSE need ECGenMut.int, Brute Force debug messages still in, uncommitted work, Change 2 (steal equipped weapons) removed; shelved map items listed separately. Noted transcripts before 2026-09-09 no longer exist.
+**Assistant:** Done (installed, not tested in game). hs_steal.ssl now checks weight before the roll with the engine's exact test (inventory weight via has_trait 669 + item_weight(item) * quantity > STAT_carry_amt). Over the limit: shows the engine's message 'You cannot pick that up. You are at your maximum weight capacity.', returns 2 (window stays open, nothing moves, no XP), no roll, no session penalty. Docs and notes updated.
+
+---
+**User:** OK, steal fix works. Update any docs needed. I haven't verified the max weight capacity functionality, though.
+
+**Assistant:** Docs updated. debugging-facts.md HOOK_STEAL section: success = 1 marked confirmed in game 2026-12-18; weight check marked not yet tested in game (formula from fallout2-ce source only). sfall-hookscripts.md already listed the correct return values, no change. Both CURRENT_SESSION.md files updated with the confirmation and the pending weight test. Nothing committed.

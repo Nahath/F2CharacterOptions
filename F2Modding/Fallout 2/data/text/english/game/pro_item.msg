@@ -1021,12 +1021,11 @@
 {52900}{}{Mining Machine}
 {53000}{}{End Boss Knife}
 {53100}{}{End Boss Plasma Gun}
-{53200}{}{RidiculousPistol}
-{53201}{}{Like the plasma pistol but OP}
-{53400}{}{Super Dynamite}
-{53401}{}{Dynamite...but a lot bigger.}
-{53500}{}{Super Dynamite}
-{53501}{}{Dynamite....but a lot bigger. And it's ticking!}
-
-{60000}{}{Dynamite MKII}
-{60001}{}{A military-grade demolition charge packing twice the explosive force of standard dynamite. The casing is reinforced and the blasting compound has been enhanced for maximum yield. Handle with extreme care.}
+{53200}{}{Dynamite MKII}
+{53201}{}{A military-grade demolition charge packing twice the explosive force of standard dynamite. The casing is reinforced and the blasting compound has been enhanced for maximum yield. Handle with extreme care.}
+{53500}{}{Dynamite MKII}
+{53501}{}{A military-grade demolition charge packing twice the explosive force of standard dynamite. Includes a timer, which is ticking.}
+{53300}{}{Sargeant's Key Card}
+{53301}{}{A security key card.}
+{53400}{}{Mutagenic Catalyst}
+{53401}{}{Label suggests it's some kind of genetic enhancement for mutants}

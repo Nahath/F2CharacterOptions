@@ -104,15 +104,15 @@ def _parse_item_proto(data: bytes) -> dict:
     """
     Parse an item proto (.pro) file into named fields.
 
-    Offsets verified empirically against proto 51 (inactive dynamite):
+    Offsets per mcp/docs/proto-format.md (PROTO_LDIST=12, PROTO_LINT=16,
+    PROTO_FLAG=20, PROTO_FLAG_EXT=24 in define_extra.h):
       0   PID               (uint32 BE)
       4   TextID            (uint32 BE) — index into pro_item.msg
       8   FrmID             (uint32 BE)
-     12   LightDistance     (uint16 BE)
-     14   LightIntensity    (uint16 BE)
-     16   Flags             (uint32 BE)
-     20   ExtendedFlags     (uint32 BE)
-     24   (unknown field)
+     12   LightDistance     (uint32 BE)
+     16   LightIntensity    (uint32 BE)
+     20   Flags             (uint32 BE)
+     24   ExtendedFlags     (uint32 BE) — also holds the item action flags
      28   ScriptID          (int32  BE) — 0-based scripts.lst index; -1 = none
      32   ItemType          (uint32 BE) — 0=Armor 1=Container 2=Drug 3=Weapon 4=Ammo 5=Misc 6=Key
      36   Material          (uint32 BE)
@@ -127,10 +127,10 @@ def _parse_item_proto(data: bytes) -> dict:
         "PID":           struct.unpack_from(">I", data,  0)[0],
         "TextID":        struct.unpack_from(">I", data,  4)[0],
         "FrmID":         struct.unpack_from(">I", data,  8)[0],
-        "LightDistance": struct.unpack_from(">H", data, 12)[0],
-        "LightIntensity":struct.unpack_from(">H", data, 14)[0],
-        "Flags":         hex(struct.unpack_from(">I", data, 16)[0]),
-        "ExtendedFlags": hex(struct.unpack_from(">I", data, 20)[0]),
+        "LightDistance": struct.unpack_from(">I", data, 12)[0],
+        "LightIntensity":struct.unpack_from(">I", data, 16)[0],
+        "Flags":         hex(struct.unpack_from(">I", data, 20)[0]),
+        "ExtendedFlags": hex(struct.unpack_from(">I", data, 24)[0]),
         "ScriptID":      struct.unpack_from(">i", data, 28)[0],   # signed; -1 = no script
         "ItemType":      ITEM_TYPES.get(item_type_raw, f"unknown({item_type_raw})"),
         "Material":      struct.unpack_from(">I", data, 36)[0],
@@ -201,7 +201,7 @@ def search_f2_docs(query: str, top_k: int = 5) -> str:
 def inspect_proto(proto_id: int, source: str = "auto") -> str:
     """
     Parse an item proto file and return all named field values.
-    proto_id: the numeric proto ID (e.g. 600 for Dynamite MKII, 51 for inactive dynamite)
+    proto_id: the numeric proto ID (e.g. 532 for Dynamite MKII, 51 for inactive dynamite)
     source:   'auto' (checks f2mod.dat first, then master.dat),
               'f2mod', or 'master'
     """
@@ -319,8 +319,10 @@ def compile_ssl(ssl_path: str) -> str:
 @mcp.tool()
 def verify_f2mod() -> str:
     """
-    Inspect the installed f2mod.dat: list all bundled files, parse proto 600,
-    and show the tail of scripts.lst to verify the dynamitemk2 ScriptID entry.
+    Inspect the installed f2mod.dat: list all bundled files, parse protos 532/535
+    (Dynamite MKII inert/armed -- both must have ScriptID -1 so the engine's
+    explosive code runs; gl_dynamitemk2.int registers them with sfall), show the
+    tail of scripts.lst, and list loose data\\ files that shadow f2mod.dat copies.
     Use this after running install.py to confirm the build is correct.
     """
     dat_path = GAME_ROOT / "mods" / "f2mod.dat"
@@ -336,15 +338,27 @@ def verify_f2mod() -> str:
         tag = "[z]" if compressed else "   "
         lines.append(f"  {tag} {name}  ({size:,} bytes uncompressed)")
 
-    # Proto 600
-    proto_data = _read_dat(dat_path, r"proto\items\00000600.pro")
-    if proto_data:
-        fields = _parse_item_proto(proto_data)
-        lines.append("\nProto 600:")
-        for k, v in fields.items():
-            lines.append(f"  {k:16s} = {v}")
-    else:
-        lines.append("\nProto 600: NOT FOUND")
+    # Dynamite MKII protos (items.lst line number must equal proto number)
+    for pid, label in ((532, "Dynamite MKII"), (535, "Dynamite MKII, armed")):
+        proto_data = _read_dat(dat_path, "proto\\items\\%08d.pro" % pid)
+        if proto_data:
+            fields = _parse_item_proto(proto_data)
+            lines.append(f"\nProto {pid} ({label}):")
+            for k, v in fields.items():
+                lines.append(f"  {k:16s} = {v}")
+            if fields.get("ScriptID") != -1:
+                lines.append("  WARNING: ScriptID must be -1 or the explosive code is never reached")
+        else:
+            lines.append(f"\nProto {pid} ({label}): NOT FOUND")
+    if _read_dat(dat_path, r"scripts\gl_dynamitemk2.int") is None:
+        lines.append("\nWARNING: scripts\\gl_dynamitemk2.int missing (MKII not registered as explosive)")
+
+    # Loose data\ files are searched before f2mod.dat and shadow its copies.
+    shadowed = sorted(name for name, _size, _c in files
+                      if (GAME_ROOT / "data" / name.replace("\\", "/")).exists())
+    lines.append(f"\nLoose data\\ files that override f2mod.dat copies ({len(shadowed)}):")
+    for name in shadowed:
+        lines.append(f"  {name}")
 
     # scripts.lst tail
     sl = _read_dat(dat_path, r"scripts\scripts.lst")
@@ -363,28 +377,33 @@ def verify_f2mod() -> str:
 
 
 @mcp.tool()
-def list_map_objects(map_name: str, type_filter: str = "", proto_id: int = 0, sort_by: str = "") -> str:
+def list_map_objects(map_name: str, type_filter: str = "", proto_id: int = 0, sort_by: str = "",
+                     show_inventory: bool = False) -> str:
     """
     Walk a .MAP file's full objects section (critters, walls, items, scenery,
-    misc) and return every matching object with its tile number, row/col grid
-    position, and screen-relative X/Y position -- the same projection BIS
-    Mapper and the game use to render the map. This answers spatial questions
-    like "which critter is furthest left/right/top/bottom" or "what's at tile
-    N" without needing a screenshot.
+    misc, on all three elevations) and return every matching object with its
+    elevation, tile number, row/col grid position, and screen-relative X/Y
+    position -- the same projection BIS Mapper and the game use to render the
+    map. This answers spatial questions like "which critter is furthest
+    left/right/top/bottom" or "what's at tile N" without needing a screenshot.
 
-    The walker is self-validating: it must consume exactly the file's own
-    declared object count and land within a few bytes of EOF, or it raises
-    an error rather than returning a misaligned/garbage listing.
+    The walker parses the file in the engine's own read order (header, tile
+    data, scripts section, then per-elevation object lists with nested
+    inventories) and must end exactly at EOF, or it returns an error rather
+    than a misaligned listing. Verified against all 155 master.dat maps.
 
-    map_name:    map filename without extension (e.g. 'EXPTNL2'), resolved
-                 under <game_root>\\data\\maps\\<NAME>.MAP (case-insensitive
-                 match attempted).
+    map_name:    map filename without extension (e.g. 'EXPTNL2', 'KLADWTWN').
+                 Looked up like the game does: loose <game>\data\maps first,
+                 then mods\f2mod.dat, patch000.dat, master.dat.
     type_filter: 'item', 'critter', 'scenery', 'wall', 'misc', or '' for all.
-    proto_id:    if nonzero, only show objects using this proto (file number,
-                 e.g. 477 for the turret critter on EXPTNL2).
+    proto_id:    if nonzero, only show objects using this proto: the map's
+                 proto_pid without type bits = the .lst line number (for
+                 items 1-14 this is NOT the .pro file number). Inventory
+                 items are matched too.
     sort_by:     'left', 'right', 'top', 'bottom' to sort by on-screen
-                 position (see orientation note below); '' sorts by tile
-                 number.
+                 position (see orientation note below); '' sorts by
+                 elevation then tile number.
+    show_inventory: list each shown object's inventory (quantity x proto).
 
     Screen orientation (derived from fallout2-ce's tileToScreenXY):
     increasing ROW moves right+down; increasing COL moves left+down. The
@@ -393,28 +412,42 @@ def list_map_objects(map_name: str, type_filter: str = "", proto_id: int = 0, so
     "topmost" = minimum screenY, etc.
     """
     maps_dir = GAME_ROOT / "data" / "maps"
-    candidates = [maps_dir / f"{map_name}.MAP", maps_dir / f"{map_name}.map",
-                  maps_dir / f"{map_name.upper()}.MAP"]
-    map_path = next((c for c in candidates if c.exists()), None)
-    if map_path is None:
-        return f"Map not found. Tried: {', '.join(str(c) for c in candidates)}"
+    data, source = None, None
+    if maps_dir.exists():
+        for f in maps_dir.iterdir():
+            if f.name.lower() == f"{map_name.lower()}.map":
+                data, source = f.read_bytes(), str(f)
+                break
+    if data is None:
+        for dat in (GAME_ROOT / "mods" / "f2mod.dat", GAME_ROOT / "patch000.dat", GAME_ROOT / "master.dat"):
+            if dat.exists():
+                data = _read_dat(dat, f"maps\{map_name}.map")
+                if data is not None:
+                    source = f"{dat.name}:maps\{map_name.upper()}.MAP"
+                    break
+    if data is None:
+        return f"Map '{map_name}' not found in {maps_dir}, f2mod.dat, patch000.dat or master.dat."
 
     try:
-        objs = _mapobj.walk_map_objects(map_path)
-    except AssertionError as e:
-        return f"Objects-section walk failed (map may not be single-elevation, or is corrupt): {e}"
+        objs = _mapobj.walk_map_objects(dat_paths=_mapobj.default_sources(GAME_ROOT), data=data)
+    except (AssertionError, ValueError) as e:
+        return f"Objects-section walk failed (missing proto or corrupt map): {e}"
+
+    def contains(o, pid):
+        return any(i["proto"] == pid or contains(i, pid) for i in o["inventory"])
 
     type_names = _mapobj.TYPE_NAMES
+    total = len(objs)
     if type_filter:
         wanted = {v: k for k, v in type_names.items()}.get(type_filter)
         if wanted is None:
             return f"Unknown type_filter '{type_filter}'. Use: {', '.join(type_names.values())}"
         objs = [o for o in objs if o["ptype"] == wanted]
     if proto_id:
-        objs = [o for o in objs if o["proto"] == proto_id]
+        objs = [o for o in objs if o["proto"] == proto_id or contains(o, proto_id)]
 
     if not objs:
-        return "No matching objects."
+        return f"{source}: no matching objects ({total} walked)."
 
     rows = []
     for o in objs:
@@ -431,13 +464,25 @@ def list_map_objects(map_name: str, type_filter: str = "", proto_id: int = 0, so
     elif sort_by == "bottom":
         rows.sort(key=lambda x: -x[4])
     else:
-        rows.sort(key=lambda x: x[0]["tile"])
+        rows.sort(key=lambda x: (x[0]["elev"], x[0]["tile"]))
 
-    lines = [f"{map_path.name} — {len(rows)} matching object(s) of {len(objs)} total walked"]
-    lines.append(f"{'type':8s} {'proto':>6s} {'tile':>6s} {'row':>4s} {'col':>4s} {'screenX':>8s} {'screenY':>8s}")
+    def inv_lines(o, depth):
+        out = []
+        for i in o["inventory"]:
+            mark = "  <-- match" if proto_id and i["proto"] == proto_id else ""
+            out.append(f"{'':8s} {'  ' * depth}{i['qty']} x {type_names.get(i['ptype'], '?')} {i['proto']}{mark}")
+            out += inv_lines(i, depth + 1)
+        return out
+
+    lines = [f"{source} — {len(rows)} matching object(s) of {total} total walked"]
+    lines.append(f"{'type':8s} {'proto':>6s} {'elev':>4s} {'tile':>6s} {'row':>4s} {'col':>4s} "
+                 f"{'screenX':>8s} {'screenY':>8s} {'inv':>4s}")
     for o, r, c, sx, sy in rows:
         tname = type_names.get(o["ptype"], f"?{o['ptype']}")
-        lines.append(f"{tname:8s} {o['proto']:6d} {o['tile']:6d} {r:4d} {c:4d} {sx:8d} {sy:8d}")
+        lines.append(f"{tname:8s} {o['proto']:6d} {o['elev']:4d} {o['tile']:6d} {r:4d} {c:4d} "
+                     f"{sx:8d} {sy:8d} {o['inv_count']:4d}")
+        if show_inventory or (proto_id and o["proto"] != proto_id):
+            lines += inv_lines(o, 1)
     return "\n".join(lines)
 
 

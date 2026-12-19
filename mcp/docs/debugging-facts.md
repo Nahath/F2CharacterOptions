@@ -63,12 +63,21 @@ game loads any map that displays an item with that message ID.
 **Never write comment lines to pro_item.msg.**
 
 ### Incomplete scripts.lst → "Couldn't open scripts\<X>.int" + crash
-If f2mod.dat (highest-priority mod) does not bundle `scripts\scripts.lst`, the
-engine uses the loose file instead of rpu.dat's more complete version.  The
-loose file shipped with RPU is missing entries that rpu.dat itself added, so
-any critter or object whose script is listed only in rpu.dat's scripts.lst
-triggers this error.
-**Always bundle rpu.dat's scripts.lst (modified to add your entries) inside f2mod.dat.**
+(Recorded while RPU was installed; rpu.dat is no longer in this install.)
+The engine used the loose `data\scripts\scripts.lst` instead of rpu.dat's more
+complete version, and the loose file shipped with RPU lacked entries rpu.dat
+added, so any object whose script was only in rpu.dat's list triggered this error.
+
+**Load order (corrected 2026-12-01):** loose `data\` files are searched
+**before** every mod DAT (ddraw.ini: master_patches > critter_patches >
+mods_order.txt; fallout2.cfg master_patches=data). A loose scripts.lst therefore
+overrides f2mod.dat's copy — bundling one inside f2mod.dat does not help while a
+loose one exists (`verify_f2mod` lists loose files that shadow f2mod.dat).
+Current state (2026-12-01): install.py builds the list from patch000.dat's
+scripts.lst (master.dat's differs in the `local_vars=` value of 32 vanilla
+scripts, and the engine uses that value) + `CUSTOM_SCRIPTS_LST_LINES`, bundles
+it in f2mod.dat AND writes the identical list loose (without the trailing
+newline, for the mapper). Don't hand-edit the loose list; change install.py.
 
 ### Missing spatial script → crash on Arroyo worldmap ("A swarm of mantis infesting some spore plants.int")
 **Root cause (pre-existing, not introduced by our changes):**
@@ -82,8 +91,8 @@ simply absent from the entire installation.
 
 The crash is probabilistic (dependent on encounter RNG), so a player who never
 triggered that specific encounter wouldn't notice it.  Our script changes did
-not alter any scripts.lst index — we only appended `dynamitemk2` at the end —
-so we could not have caused or prevented this crash.
+not alter any existing scripts.lst index — we only append entries at the end
+(1303+) — so we could not have caused or prevented this crash.
 
 Fixed by writing a no-op stub `.int` as a **loose file** to `<game>/data/scripts/`.
 Bundling the stub inside f2mod.dat is NOT sufficient — the engine opens this script
@@ -102,6 +111,56 @@ Two fixes:
 **Critical interaction:** If you remove the ReadOnly attribute from a loose proto
 (e.g. to patch it) and `DontDeleteProtos=0`, the engine will delete the file on the
 next launch, causing a "Can't fopen proto!" crash on map load.
+
+### `x != 0 and f(x)` → engine crash: SSL `and`/`or` do NOT short-circuit
+**Verified 2026-12-10 (real crash).** The player's first unarmed attack crashed
+the game (fallout2.exe access violation at offset 0x59781 = 0x459781, inside
+the engine's `op_metarule_` 0x4594A0–0x4598BB per sfall
+`FunctionOffsets_def.h`; debug.log ended at "computing attack..."). Cause, in
+hs_itemdamage.ssl:
+```
+if (weapon != 0 and weapon_dmg_type(weapon) == DMG_fire) then   // WRONG
+```
+We compile with `compile.exe -q -p` (no `-s`, no `#pragma sce`), so `and` /
+`or` evaluate **both** sides. With no weapon, `weapon_dmg_type(0)` =
+`metarule(METARULE_W_DAMAGE_TYPE, 0)` still ran and the engine dereferenced
+the null object. The `weapon != 0` check protected nothing.
+
+How bad a null object is depends on the opcode:
+- `metarule(METARULE_W_DAMAGE_TYPE, 0)` → **crash** (above).
+- `obj_pid(0)` → no crash; debug.log gets `op_obj_pid: obj is NULL` and the
+  script continues (seen from gl_powerarmor.ssl before its fix).
+- Any other opcode: unknown. Don't rely on it either way.
+
+**Rule:** never guard an object and use it in the same `and`/`or` expression.
+Use a separate `if`:
+```
+if (weapon != 0) then begin
+   if (weapon_dmg_type(weapon) == DMG_fire) then ...
+end
+```
+or compute a flag first when there's an `else`:
+```
+is_pa := 0;
+if (worn != 0) then is_pa := is_pa_pid(obj_pid(worn));
+if (is_pa) then ... else ...
+```
+The compiler also has `andAlso` / `orElse` (short-circuit, sfall sslc), but
+the project uses separate ifs; don't mix styles without asking. Don't add `-s`
+globally: it changes the meaning of existing `and`/`or` expressions (sslc
+docs warn it can break old scripts).
+
+Fixed so far (2026-12-10): hs_itemdamage.ssl (crash), gl_powerarmor.ssl
+(`obj_pid(worn)` when nothing worn), hs_combatdamage.ssl (`obj_type(target)`).
+**Scanner:** `python tools/check_null_guard.py` (single- and multi-line
+if/while conditions in data/scripts/*.ssl and data/headers/*.h). Run it
+before shipping a new or changed script. It's a heuristic: it can't see an
+enclosing `if` that already guards the object. Known hits on 2026-12-10 that
+are guarded or harmless: vcandy.ssl `Is_Injured(X_Ptr)` lines (inside
+`if (X_In_Party)`), vcmainwk.ssl / fsempter.ssl / party.h (the `!= 0` side
+isn't passed to a call), command.h:164 (tile number). Not fixed, pending a
+decision: hs_stdprocedure.ssl:51/71 (`obj` comes from tile_get_objs) and
+vanilla den.h:801-805 (Den macros; none of our scripts use them).
 
 ### set_global_script_repeat(0) does NOT disable the script
 `set_global_script_repeat(0)` means fire every frame.  Use `300` for ~5 s.
@@ -129,11 +188,36 @@ if (condition_a) then begin
 end
 ```
 
-## Proto 600 (Dynamite MKII)
+## Dynamite MKII (protos 532 inert / 535 armed)
 
-- Based on proto 51 (inactive dynamite, MISC type).
-- ScriptID must be set to the 0-based index of `dynamitemk2` in the bundled scripts.lst.
-- TextID uses the convention `proto_id * 100` = 60000 (name) and 60001 (description).
+(Was proto 600 with an item script — that never worked: PID 600 was past the
+end of items.lst, and the script approach can't reach the explosive code.)
+
+- 532 = proto 51 (inactive dynamite) copy; 535 = proto 206 (armed dynamite) copy.
+  (Numbers since 2026-12-01; before that 536/539, after four removed "Super Dynamite" test protos.)
+  Both Misc, **ScriptID -1**, cost 1000, darkened art (inven DYNMK2.FRM /
+  DYNMK2ON.FRM, ground DYNMK2.FRM). Built by install.py.
+- **Armed-dynamite "animation" is palette color cycling, not FRM frames**
+  (verified 2026-12-15). Vanilla dynon.frm is 1 frame; it differs from
+  dynamit.frm in exactly 18 fuse pixels, all palette indices 238-242
+  (fire_slow cycle). The engine animates palette indices 229-254 (fallout2-ce
+  cycle.cc: slime 229-232, monitors 233-237, fire_slow 238-242, fire_fast
+  243-247, shoreline 248-253, bobber 254). Recoloring art must keep source
+  pixels in 229-254 unchanged (install.py `CYCLING_PAL_IDX`) and must never
+  map other pixels into 229-255 (`USABLE_PAL_IDX`). Before this, the darkening
+  mapped the fuse to static index 220, so the MKII fuse didn't flicker.
+- `gl_dynamitemk2.int` calls `item_make_explosive(532, 535, 60, 100)` whenever
+  `game_loaded` is true (sfall clears its custom-explosive list on game reset).
+- Arming (engine `_obj_use_explosive`, patched by sfall): timer prompt, Traps roll,
+  object pid swapped 532 → 535 in place (FID unchanged), timed explosion queued.
+  At detonation sfall looks up damage by the **armed** pid; Demolition Expert
+  adds +10 min/max as for vanilla dynamite (30–50, sfall defaults).
+- Do NOT use `set_dynamite_damage` for a custom explosive: it rewrites the
+  engine's vanilla dynamite constants (all regular dynamite) until game reset.
+  Do NOT use `explosion(tile, elev, 0)`: max 0 → min 0 → no damage.
+- TextIDs 53200/53201 (inert) and 53500/53501 (armed), convention `proto_id * 100`.
+- Sold by Sajag (Golden Gecko, Klamath): 3 × 532 in his own map inventory
+  (install.py `build_map_kladwtwn`). Not restocked — no vanilla restock for him.
 - OFFSET_SCRIPT_ID = 28, OFFSET_COST = 48 (verified against binary of proto 51).
 
 ## Weapon-type items in container static inventory — correct ammo state AND max_slots required
@@ -177,13 +261,15 @@ internal PID field (offset 0) is 3.  Patching kisbox.int to restock PID 14 inste
 of PID 74 (leather jacket) caused the game to create the item whose internal PID is
 14 — that is file `00000008.pro`, an Explosive Rocket ammo (TextID 1400).
 
-**Rule:**
-- MAP object `proto_pid` field → **file number**.
-- SSL / kisbox.int `check_restock_item(pid, ...)` → **internal PID** (offset 0 of .pro).
-- `obj_pid(obj)` returns internal PID.
+**Rule (corrected 2026-12-01):**
+- There is one PID space: internal PID = the proto's 1-based line in items.lst.
+- MAP object `proto_pid` field, SSL `PID_X` constants, `check_restock_item(pid, ...)`,
+  `create_object(pid, ...)` and `obj_pid(obj)` all use it.
+- Only the `.pro` **filename** differs: items.lst lines 1–14 name other files
+  (line 3 = `00000014.pro` = Power Armor, line 14 = `00000008.pro` = Explosive Rocket).
+  This section used to say MAP `proto_pid` is the file number; that was wrong.
 
-For most items the file number and internal PID are equal, masking the distinction.
-Items in the low file-number range (approximately 1–14) are the known exceptions.
+For items 15–531 the file number and internal PID are equal, masking the distinction.
 Use `inspect_proto` to read the `PID` field from the .pro file before using any
 proto in a script.  See proto-format.md §"Internal PID vs File Number".
 
@@ -193,12 +279,21 @@ Patching `kladwtwn.map` to add items of proto 600 (Dynamite MKII, ScriptID=1558)
 to the Sajag Kisbox causes a completely black screen on fresh Klamath entry
 (character and cursor visible, no tiles).  Existing saves load fine.
 
-**Root cause confirmed:** A container's static inventory item whose proto has
-ScriptID ≠ -1 triggers the black screen.  Adding Power Armor T-51b (file 14,
-ScriptID=-1) instead does not.
+**Original conclusion:** a container's static inventory item whose proto has
+ScriptID ≠ -1 triggers the black screen; adding "Power Armor T-51b (file 14,
+ScriptID=-1)" instead did not.
 
-**Rule:** Items placed in a container via MAP patching must have ScriptID=-1.
-Do not add scripted protos to a container's static inventory.
+**Re-assessed 2026-12-01 — the root cause is NOT confirmed.** Two later findings
+undermine the test: (1) PID 600 could never resolve at the time, because the
+engine finds a proto by its items.lst *line* and items.lst had only 535 lines;
+an unresolvable PID alone could explain the failure. (2) `proto_pid=14` is
+items.lst line 14 = `00000008.pro` (Explosive Rocket), not Power Armor, so the
+control item was a different, resolvable, unscripted proto. The test changed
+both variables at once.
+
+**Rule (kept as a safe practice):** items placed in an inventory via MAP
+patching should have ScriptID=-1 (install.py's `_add_to_critter_inventory`
+enforces it). Dynamite MKII is now unscripted (protos 532/535).
 
 See `map-format.md` for full Kisbox structure and patching recipe.
 
@@ -306,8 +401,9 @@ will **always fail** — the actual return value is `16777368` for Goris base (f
 #define PID_GORIS_BASE  (16777216 + 152)   /* = 0x01000098 */
 ```
 
-**Items are unaffected** — item type = 0, so item PIDs equal their file numbers
-(e.g., `PID_BRIDGEKEEPERS_ROBES = 524`).
+**Items have no type bits** — item type = 0, so an item PID is just its items.lst
+line number (e.g., `PID_BRIDGEKEEPERS_ROBES = 524`). That equals the `.pro` file
+number for items 15+, but not for items 1–14 (see proto-format.md).
 
 Confirmed from: `fallout2-re` source (`opGetObjectPid` returns `obj->pid` raw),
 RPU `critrpid.h` (`PID_GORIS = 16777368`), RPU `party.h`
@@ -418,9 +514,10 @@ and assigned to the critter in the mapper.
 ```
 mcp: read_scripts_lst search=<partial name>
 ```
-Returns 0-based line numbers. The 0-based index is what `get_script(obj)` returns at runtime.
+Returns 0-based line numbers. `get_script(obj)` returns that index **+ 1**
+(sfall docs: "line number in scripts.lst, or 0 if the object is unscripted").
 
-Example: `read_scripts_lst search=ascorti` → `809  RCAscort.int`
+Example: `read_scripts_lst search=ascorti` → `809  RCAscort.int` → `get_script` = 810
 
 ### Step 2 — get internal_pid (only if needed for obj_pid())
 Look up the NPC in `tools/critters.csv` (columns: file_num, internal_pid, name, map).
@@ -429,13 +526,15 @@ Look up the NPC in `tools/critters.csv` (columns: file_num, internal_pid, name, 
 
 ### Step 3 — runtime gate in hook script
 ```ssl
-if (get_script(target) == 809) then begin   // 809 = RCAscort.int
+if (get_script(target) == 810) then begin   // RCAscort.int = 0-based index 809, +1
     // Ascorti-specific logic
 end
 ```
 
-`get_script(obj)` returns the 0-based scripts.lst index for the script attached to an object.
-Returns 0 if unscripted, -1 on error. Works on any object, not just the player.
+`get_script(obj)` returns the **1-based** scripts.lst line number (0-based index + 1)
+of the script attached to an object. Returns 0 if unscripted, -1 on error. Works on
+any object, not just the player. (This doc used to say 0-based; hs_useskill.ssl's
+`SID_*` constants already use index + 1, e.g. SID_ASCORTI = 810.)
 
 ### Why this is faster than MAP binary analysis
 MAP binary parsing (reading the scripts section, tracing SID→script index, scanning object fields)
@@ -447,7 +546,7 @@ Many named NPCs use a generic proto (e.g., Ascorti uses "Bureaucrat 2" / file_nu
 `obj_pid()` alone can't distinguish them. `get_script(target) == <index>` uniquely identifies
 the named NPC because each NPC has its own script file.
 
-### NPCs confirmed (scripts.lst 0-based index)
+### NPCs confirmed (scripts.lst 0-based index; `get_script()` returns Index + 1)
 | NPC | Script | Index | file_num | internal_pid | Notes |
 |-----|--------|-------|----------|--------------|-------|
 | Doc Andrew (Vault City) | VCAndy.int | 92 | 468 | 16777684 | — |
@@ -549,3 +648,37 @@ else
    is_throw := ((ext bwand 0xF) == ATTACK_MODE_THROW);           // primary
 ```
 Both `PROTO_FLAG_EXT` and `ATTACK_MODE_THROW` are already defined in `define_extra.h`.
+
+## HOOK_STEAL return values (verified 2026-12-17, sfall MiscHs.cpp StealCheckHook)
+- ret0 = 1: force success. Replaces skill_check_stealing_'s result, so the
+  engine's normal success path runs (item moved, vanilla steal XP).
+- ret0 = 0: force fail (caught).
+- ret0 = 2: "steal failed but didn't get caught": jumps to 0x474B18, skipping
+  the transfer and XP. **Not a success code.** hs_steal.ssl returned 2 on
+  success from c96ad76 until 2026-12-17: "You steal" message shown, item stayed
+  on the NPC, no XP. Changed to 1 on 2026-12-17; **confirmed in game
+  2026-12-18** (item moves, XP awarded).
+- ret0 <= -1 or no return: engine handler.
+- ret1 (optional): XP override; if not set, vanilla XP is used. Per the hack
+  code, vanilla steal XP grows by 10 per success within one steal session.
+- Engine success path (fallout2-ce inventory.cc `_move_inventory` /
+  `inventoryOpenLooting`, read 2026-12-17): after a passing check the item is
+  moved with itemMove; if that fails (over weight) the item stays and msg 25
+  is shown, though our hook has already printed "You steal". Steal XP is
+  accumulated (10, +20, +30 ... per moved item) and awarded ONCE when the
+  window closes, only if not caught, target not a party member, capped at
+  300 - thief's Steal. Caught (ret0 0): window closes, XP for the whole
+  session is lost, target script's pickup_p_proc runs.
+- Why 2 was used (c96ad76): no source found. The original hs_steal.ssl
+  (5f5bd16) documented 1 = force success, 2 = fail silently; the rewrite's
+  session notes say "2=success (item transferred)" uncited, and it was never
+  tested in game before release.
+- Over-weight handling (2026-12-17): hs_steal.ssl now checks carry weight
+  before rolling, with the engine's own test (itemAttemptAdd):
+  `has_trait(TRAIT_OBJECT, thief, OBJECT_CUR_WEIGHT)` (669 =
+  objectGetInventoryWeight) + `item_weight(item)` (sfall -> engine item_weight)
+  * quantity > `get_critter_stat(thief, STAT_carry_amt)`. Over: shows
+  inventry.msg 25, returns 2 (not caught, no move, no XP), no roll, no
+  session penalty. The quantity prompt runs before the hook, so arg4 is the
+  chosen amount. **Not yet tested in game** (as of 2026-12-18); the formula
+  comes from reading fallout2-ce source, not from an observed over-weight steal.

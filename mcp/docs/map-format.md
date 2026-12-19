@@ -8,7 +8,8 @@ Verified empirically from RPU kladwtwn.map.  All integers are **big-endian**.
 
 ```
 [Header]         316 bytes for kladwtwn.map: 236 fixed + 20 global_vars * 4
-[Tile data]      60,000 bytes  (3 elevations × 10,000 tiles × 2 bytes each)
+[Tile data]      40,000 bytes per PRESENT elevation (10,000 tiles × uint16 roof + uint16 floor);
+                 header flags bits 0x2/0x4/0x8 mark elevations 0/1/2 absent
 [Scripts section] variable
 [Objects section] variable — see below
 ```
@@ -24,31 +25,33 @@ Everything is parsed sequentially.
 - Offset 0x20: num_local_vars = 0 (map has no local vars at end of file)
 - Offset 0x30: num_global_vars = 20
 - Fixed header ends at 0xEC = 236; global_vars follow (20×4 = 80 bytes); total = 316
-- Tile data: 316 → 60316 (60,000 bytes)
 
-**Objects section:** Does NOT start at a predictable offset — the scripts section between
-tile data and objects section is variable length and its end cannot be computed from the
-header alone.  Do NOT scan for the (total, e0, e1, e2) header to locate objects.
-Instead, scan directly for the proto_pid byte pattern at offset +44 from each candidate
-object start, then validate the tile field — same approach as the Kisbox scan.
+**Objects section location:** computable exactly — after the tile data comes
+the scripts section (see "Scripts Section format" below), and the objects
+section starts right after it. `tools/map_objects.py` `find_objects_header()`
+does this; it is verified on all 155 master.dat maps.
 
 ---
 
-## Objects section layout
+## Objects section layout (corrected 2026-12-01)
 
 ```
-uint32   objects_total     ← sum of all three elevation counts (top-level only)
+uint32   objects_total     ← sum of the three elevation counts (top-level only)
 uint32   elev0_count
-uint32   elev1_count
-uint32   elev2_count
-[elevation 0 top-level objects, parsed sequentially]
+[elevation 0 top-level objects, each followed by its inventory]
+uint32   elev1_count       ← always present, even if the elevation is absent
 [elevation 1 top-level objects]
+uint32   elev2_count
 [elevation 2 top-level objects]
 ```
 
-**Inventory items inside containers are NOT counted in any elevation count.**
-They are nested inline after their parent object's header and are reached via
-the parent's `inv_count` field.
+(Earlier versions of this doc put all three counts up front; the engine,
+fallout2-ce `objectLoadAllInternal`, reads each count right before its
+elevation's objects.)
+
+**Inventory items are NOT counted in any elevation count.** Each object's
+`inv_count` (+72) items follow it inline as (uint32 quantity, object record
+[+ that item's own inventory]) pairs.
 
 ---
 
@@ -65,15 +68,15 @@ the parent's `inv_count` field.
 | +24    | frame        | Current animation frame. |
 | +28    | orientation  | Facing (0–5). |
 | +32    | frm_pid      | Ground-art FID.  For items read from proto at offset 8.  **This is what actually gets rendered** — see the callout below. |
-| +36    | flags        | 0x00000008 = in-inventory.  0xA0000008 = in-inventory + extra bits. |
+| +36    | flags        | Object flags. For items: the proto's Flags (proto offset 20) verbatim, e.g. 0x00000008 (FLAG_FLAT) or 0xA0000008 (FLAT+LIGHTTHRU+SHOOTTHRU). See inventory-editing.md. |
 | +40    | elevation    | 0, 1, or 2. |
-| +44    | proto_pid    | Proto ID — **file number** (e.g. 14 → `00000014.pro`). NOT the internal PID from offset 0 of the .pro file. See proto-format.md. |
+| +44    | proto_pid    | Proto ID = **internal PID** = 1-based line in items.lst (type byte in bits 24–31). The .pro filename is whatever that line names, which differs for items 1–14 (e.g. 3 → `00000014.pro`). See proto-format.md. |
 | +48    | critter_idx  | 0xFFFFFFFF for non-critters. |
 | +52    | light_rad    | |
 | +56    | light_int    | |
 | +60    | outline      | |
-| +64    | script_pid   | 0xFFFFFFFF = use proto's script. |
-| +68    | script_id    | 0xFFFFFFFF = no running instance. |
+| +64    | sid          | Script instance id: `(type << 24) \| map_script_slot` (type 4 = critter, 3 = item, …). 0xFFFFFFFF = unscripted. Map load never attaches the proto's script when this is -1 (verified 2026-11-12). |
+| +68    | script_index | scripts.lst 0-based index of the attached script. 0xFFFFFFFF = none. |
 | +72    | inv_count    | Number of items stored inside this object. |
 | +76    | max_slots    | Container capacity (from proto or MAP). |
 | +80    | unk10        | |
@@ -104,8 +107,8 @@ the parent's `inv_count` field.
 >
 > `flags` (+36) conventions are kind-specific and are a SEPARATE concern
 > from this bug — walls copy the proto's raw flags verbatim (established
-> convention, confirmed safe), but items/critters must NOT copy raw proto
-> flags (see `inventory-editing.md`). Don't conflate the two rules.
+> convention, confirmed safe); items also copy the proto's flags when the
+> value is sane, but never a garbage value (see `inventory-editing.md`).
 
 After the 88-byte header: **type-specific extra bytes** (determined by the
 item's subtype from its proto):
@@ -222,20 +225,18 @@ should simply be replicated as observed for a first-extent allocation.
 **Still open / lower priority:** what happens when a *second* scripted
 critter is added on the same map (does it reuse slot 1 of the existing
 extent, or trigger new allocation logic?) — not yet tested. The 8-byte
-trailer's precise semantics also remain unconfirmed. Neither blocks adding
+extent trailer is the extent's `length` and `next` (fallout2-ce scriptListExtentRead). Neither blocks adding
 one new scripted critter to a map that currently has zero critter scripts,
 which is now a fully specified, replicable operation.
 
-**Gap closed — see `mcp/docs/map-geometry.md`.** A fully-validating sequential
-walk (not a heuristic scan) is now implemented in `tools/map_objects.py`,
-with item/scenery subtype extra-byte sizes fully resolved via the proto's own
-subtype field (offset `0x20`). It also corrects a latent bug: for a
-single-elevation map, the objects-section header is only `(total, e0)` = 8
-bytes, not the previously-assumed `(total, e0, e1, e2)` = 16 bytes — objects
-actually start at `header_off + 8`. `tools/add_map_critter.py`'s critter
-scanner still works despite this because it dword-scans with a content
-sentinel rather than striding by record size, but don't reuse its `+16`
-offset assumption for anything else. See map-geometry.md for the full
+**Gap closed — see `mcp/docs/map-geometry.md`.** `tools/map_objects.py`
+walks the whole file exactly in the engine's read order (header, tile data,
+scripts section, per-elevation object lists with nested inventories) and is
+verified on all 155 master.dat maps (2026-12-01). `tools/add_map_critter.py`
+is built on it: clones an unscripted critter on any elevation, inserts the
+clone after the source's whole extent (record + inventory), updates the total
+and that elevation's count, creates the clone empty unless `--copy-inventory`,
+and re-walks the result before writing. See map-geometry.md for the full
 writeup, verified against a 307/307-object clean walk of EXPTNL2.MAP.
 `tools/list_map_protos.py`'s PID-frequency scan can also **false-positive**:
 it reported 4× "Average Peasant" (proto 66) and 7× "Weak Gun Guard" (proto 71)
@@ -299,11 +300,9 @@ before/after diff. This **fully confirms** the critter recipe above:
   every sample observed so far (e.g. 307/307, 308/308) — consistent with it
   being the elevation-0 object count on maps where every object lives on
   elevation 0 (all EXPTNL maps observed so far are single-elevation). The two
-  dwords after that (offsets 40264, 40268 — large, constant values like 426
-  and 10886) do not move in any of these tests and their role is still
-  unknown; they are very unlikely to be e1/e2 object counts (10886 objects on
-  one elevation of a small map is implausible) and are more likely unrelated
-  header/bookkeeping fields. **Practical rule for hand-inserting an object:**
+  dwords after that (offsets 40264, 40268 — e.g. 426 and 10886) are simply the
+  first object's ObjID and tile (EXPTNL3's first object is a wall at tile
+  10886); the e1/e2 counts come after all elevation-0 objects (2026-12-01). **Practical rule for hand-inserting an object:**
   increment the dwords at both 40256 (total) and 40260 (elevation-0 count,
   for maps where the object is added to elevation 0) by 1; leave 40264/40268
   untouched.
@@ -340,6 +339,19 @@ Top-level map objects do NOT have a qty prefix.
 
 ## Sajag's barter inventory — Kisbox mechanism
 
+> **RPU only — not how this install behaves.** RPU (rpu.dat) is not installed
+> in this project. In vanilla `master.dat` KLADWTWN.MAP the Kisbox (ObjID 318,
+> tile 15121, abs offset 113948, inventory: 56 Money + 1 Booze) is
+> **unscripted** (`sid`/`script_index` = -1). So kisbox.int never runs,
+> `klam_sajag_box_obj` stays 0, and KCSajag's `move_obj_inven_to_obj(klam_sajag_box_obj, …)`
+> moves nothing: in vanilla, Sajag's barter stock is only **his own inventory**
+> (critter 56 "Bad Merchant", PID 0x01000038, script index 80, ObjID 80, tile
+> 17917, abs offset 169348; vanilla inventory = 1 ammo + his weapon).
+> The mod stocks Dynamite MKII there: `install.py` `build_map_kladwtwn()` →
+> `_add_to_critter_inventory()` (3 × proto 532).
+> The rest of this section and the next three describe the RPU setup used
+> before commit b9ee78b.
+
 **How it works** (confirmed from BGForge RPU source, kcsajag.ssl):
 
 1. `klam_sajag_box_obj` is an exported variable in `kladwtwn.ssl`.
@@ -357,13 +369,11 @@ Top-level map objects do NOT have a qty prefix.
   as static MAP items causes a black screen on fresh map load (engine requires
   specific ammo-state values in their 8 extra bytes; see debugging-facts.md).
 
-**PID spaces differ between the two mechanisms:**
-- MAP `proto_pid` → **file number** (e.g. `proto_pid=14` → `00000014.pro` = Power Armor)
-- kisbox.int `check_restock_item(pid, ...)` → **internal PID** (offset-0 field of the .pro)
-
-See proto-format.md §"Internal PID vs File Number".  Power Armor example:
-MAP `proto_pid=14`, kisbox.int PID=3 (internal PID of `00000014.pro`).
-Using file number 14 in kisbox.int creates Explosive Rocket (file 8 has internal PID=14).
+**PIDs (corrected 2026-12-01):** MAP `proto_pid` and `check_restock_item(pid, ...)`
+use the same number — the internal PID = items.lst line. Power Armor is PID 3
+(file `00000014.pro`); PID 14 is Explosive Rocket (file `00000008.pro`) in both
+places. This section used to claim the map uses file numbers; see
+proto-format.md §"Internal PID vs File Number".
 
 ---
 
@@ -413,24 +423,26 @@ Items end at abs 159172 (insert point for new items).
 
 ## kisbox.int — restock inventory
 
-The Kisbox has its own script that calls `check_restock_item(pid, min, max, chance)`
-on every map enter (subject to a 2-game-day timer) to maintain stock levels.
-**This overrides static map data** — items bought by the player are restocked
-by this script.
-
-**To edit the restock list, see `inventory-editing.md`.**  The source is at
-`data/scripts/kisbox.ssl`; compile it with the `compile_ssl` MCP tool.
-Do not patch the compiled bytecode directly.
+(RPU only.) RPU's Kisbox script calls `check_restock_item(pid, min, max, chance)`
+on every map enter (subject to a 2-game-day timer) to maintain stock levels;
+items bought by the player are restocked by this script. Vanilla KISBOX.SSL
+(`F2Modding/scripts/KLAMATH/KISBOX.SSL`) is only a locked/trapped-container
+script with no restock, and the vanilla map doesn't attach it anyway (see above).
+The project's former restock source `data/scripts/kisbox.ssl` was removed in
+commit b9ee78b.
 
 ---
 
 ## MAP static inventory patching recipe
 
-This is for adding day-1 items to the Kisbox MAP object (not for restock — use
-`kisbox.ssl` for that).  See `kisbox-restock.md` for when to use each mechanism.
+This was for adding day-1 items to the (RPU) Kisbox MAP object. The working,
+self-checking implementation for adding a stack to a critter's inventory is
+`install.py` `_add_to_critter_inventory()` (used for Melchior's catalyst in
+MBASE34.MAP and Sajag's Dynamite MKII in KLADWTWN.MAP); the record layout
+below is the same.
 
 ```python
-# 1. Read kladwtwn.map from rpu.dat (or master.dat fallback)
+# 1. Read kladwtwn.map (vanilla: master.dat; patch000.dat has no copy)
 # 2. Locate Kisbox: scan for PID bytes 0x0000003F at offset +44 of each object,
 #    confirm tile==15121
 # 3. Walk existing inv_count items to find insertion point (after last item)
@@ -440,11 +452,11 @@ This is for adding day-1 items to the Kisbox MAP object (not for restock — use
 #      struct.pack_into(">I", rec,  4+0,    obj_id)           # unique ObjID
 #      struct.pack_into(">I", rec,  4+4,    0xFFFFFFFF)       # tile = in-inventory
 #      struct.pack_into(">I", rec,  4+32,   frm_pid)          # from proto at offset 8
-#      struct.pack_into(">I", rec,  4+36,   0x00000008)       # flags
-#      struct.pack_into(">I", rec,  4+44,   proto_pid)        # FILE NUMBER (not internal PID)
+#      struct.pack_into(">I", rec,  4+36,   proto_flags)      # flags = proto offset 20 (see inventory-editing.md)
+#      struct.pack_into(">I", rec,  4+44,   proto_pid)        # internal PID = items.lst line
 #      struct.pack_into(">I", rec,  4+48,   0xFFFFFFFF)       # critter_idx
-#      struct.pack_into(">I", rec,  4+64,   0xFFFFFFFF)       # script_pid
-#      struct.pack_into(">I", rec,  4+68,   0xFFFFFFFF)       # script_id
+#      struct.pack_into(">I", rec,  4+64,   0xFFFFFFFF)       # sid (unscripted)
+#      struct.pack_into(">I", rec,  4+68,   0xFFFFFFFF)       # script_index
 #      # bytes 4+80..4+87: unk10/unk11 stay 0
 #      # bytes 4+88..95: extra bytes (4 for Misc), leave as 0
 # 5. Splice records at insertion point

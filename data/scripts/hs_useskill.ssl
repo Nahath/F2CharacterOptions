@@ -78,26 +78,56 @@
 // Inject up to 2 total so player can steal a copy.
 #define PRESIDENT_KEY_TARGET    (2)
 
+#define PID_BOTTLE_CAPS         (41)
+
+// Saved sfall array (persists in savegames): key = sid * 1000 + pid,
+// value = how many of that item the NPC carried BEFORE the first injection,
+// plus 1 (so 0 / missing key means "not recorded yet").
+// hs_stdprocedure.ssl reads this when the NPC dies and destroys anything
+// above the original count, so only steal-only items are removed.
+#define STEAL_ORIG_ARRAY        "steal_only_orig"
+
+variable cur_sid;   // script ID of the NPC currently being stolen from
+
 procedure start;
 procedure count_pid(variable target, variable pid);
+procedure remember_orig(variable target, variable pid);
 procedure inject(variable target, variable pid, variable want);
 procedure inject_weapon(variable target, variable pid);
 
-// Returns count of items with matching PID in target's inventory.
+// Returns the total number of units of `pid` in target's inventory.
+// (Identical items merge into one stack, so counting inventory entries
+// would undercount — obj_is_carrying_obj_pid sums the stack quantities.)
 procedure count_pid(variable target, variable pid)
 begin
-   variable n := 0;
-   variable i := 0;
-   while (i < inven_count(target)) do begin
-      if (obj_pid(inven_ptr(target, i)) == pid) then n += 1;
-      i += 1;
-   end
-   return n;
+   return obj_is_carrying_obj_pid(target, pid);
 end
 
-// Tops up target's inventory to `want` items of `pid`. Returns 0.
+// Records how many of `pid` the NPC (cur_sid) carries before any injection.
+// Returns 1 the first time for this NPC/item (inject now), 0 if already
+// recorded (items were injected on an earlier steal attempt — never refill,
+// so steal-only items are a one-time supply).
+procedure remember_orig(variable target, variable pid)
+begin
+   variable arr := load_array(STEAL_ORIG_ARRAY);
+   variable key := cur_sid * 1000 + pid;
+   if (arr == 0) then begin
+      arr := create_array_map;
+      save_array(STEAL_ORIG_ARRAY, arr);
+   end
+   if (get_array(arr, key) != 0) then return 0;
+   if (pid == PID_BOTTLE_CAPS) then
+      set_array(arr, key, item_caps_total(target) + 1);
+   else
+      set_array(arr, key, count_pid(target, pid) + 1);
+   return 1;
+end
+
+// First steal attempt only: tops up target's inventory to `want` units of
+// `pid`. Returns 0.
 procedure inject(variable target, variable pid, variable want)
 begin
+   if (remember_orig(target, pid) == 0) then return 0;
    variable have := count_pid(target, pid);
    while (have < want) do begin
       add_obj_to_inven(target, create_object(pid, 0, 0));
@@ -106,10 +136,12 @@ begin
    return 0;
 end
 
-// Creates one weapon of `pid`, loads it with ammo from the proto, and adds it
-// to target's inventory. No-op if target already has one. Returns 0.
+// First steal attempt only: creates one weapon of `pid`, loads it with ammo
+// from the proto, and adds it to target's inventory. No-op if target already
+// has one. Returns 0.
 procedure inject_weapon(variable target, variable pid)
 begin
+   if (remember_orig(target, pid) == 0) then return 0;
    if (count_pid(target, pid) >= 1) then return 0;
    variable weapon_obj := create_object(pid, 0, 0);
    variable ammo_pid   := get_proto_data(pid, PROTO_WP_AMMO_PID);
@@ -143,6 +175,7 @@ begin
    variable sid := get_script(target);
    variable r;   // scratch for user-defined procedure return values
    variable cur; // scratch for caps check
+   cur_sid := sid;
 
    if      (sid == SID_DOC_ANDREW)  then r := inject(target, PID_SUPER_STIMPAK, 2);
    else if (sid == SID_SALVATORE)   then r := inject_weapon(target, PID_ALIEN_BLASTER);
@@ -153,9 +186,11 @@ begin
       r := inject(target, PID_10MM_JHP, 2);
    end
    else if (sid == SID_ASCORTI) then begin
-      cur := item_caps_total(target);
-      if (cur < ASCORTI_CAPS_TARGET) then
-         item_caps_adjust(target, ASCORTI_CAPS_TARGET - cur);
+      if (remember_orig(target, PID_BOTTLE_CAPS)) then begin
+         cur := item_caps_total(target);
+         if (cur < ASCORTI_CAPS_TARGET) then
+            item_caps_adjust(target, ASCORTI_CAPS_TARGET - cur);
+      end
    end
    else if (sid == SID_MARGE_LEBARGE) then r := inject(target, PID_MICRO_FUSION_CELL, 3);
    else if (sid == SID_DAN_MCGREW)    then r := inject_weapon(target, PID_SNIPER_RIFLE);
@@ -170,9 +205,10 @@ begin
    else if (sid == SID_SCORP)         then r := inject(target, PID_ELEC_LOCKPICK_MK2, 1);
    else if (sid == SID_BRIAN)         then r := inject(target, PID_RADAWAY, 2);
    else if (sid == SID_DOC_JUBILEE)   then begin
-      r := count_pid(target, PID_FUZZY_PAINTING);
-      if (r < 1) then
-         add_obj_to_inven(target, create_object_sid(PID_FUZZY_PAINTING, 0, 0, SID_SIPOINT));
+      if (remember_orig(target, PID_FUZZY_PAINTING)) then begin
+         if (count_pid(target, PID_FUZZY_PAINTING) < 1) then
+            add_obj_to_inven(target, create_object_sid(PID_FUZZY_PAINTING, 0, 0, SID_SIPOINT));
+      end
    end
    else if (sid == SID_FERGUS)        then begin
       r := inject(target, PID_2MM_EC, 2);

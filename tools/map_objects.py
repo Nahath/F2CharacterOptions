@@ -13,8 +13,9 @@ used below:
 
 Do NOT use the old heuristic dword-scan approach (scanning every 4 bytes for
 a plausible-looking record) for anything beyond a quick critter check --
-walk_map_objects() below is exact and self-validating (it must consume
-exactly `total_objects` records and land within a few bytes of EOF).
+walk_map_objects() below is exact and self-validating: it locates the objects
+section by parsing the scripts section, reads all three elevations, and must
+end exactly at EOF. Verified 2026-12-01 against all 155 master.dat maps.
 """
 
 import struct
@@ -61,108 +62,115 @@ def count_enabled_elevations(flags: int) -> int:
     return sum(1 for bit in (0x2, 0x4, 0x8) if not (flags & bit))
 
 
-def find_objects_header(data: bytes):
-    """
-    Locate the objects-section header's absolute offset.
+# Script record size by script type (sid >> 24): fallout2-ce scriptRead reads
+# sid, next, [Spatial: built_tile, radius | Timed: time], then 14 more ints.
+SCRIPT_RECORD_SIZE = {1: 72, 2: 68}   # every other type: 64
+SCRIPT_TYPE_COUNT = 5                 # System, Spatial, Timed, Item, Critter
 
-    Layout: [total_object_count][elevation-0 object count][elevation-0
-    objects...][elevation-1 count][elevation-1 objects...][elevation-2
-    count][elevation-2 objects...] -- BUT only present elevations get a
-    count+object-list at all. For the common single-elevation case (only
-    elevation 0 present, which is every EXPTNL* map and most small maps),
-    the header is just 2 dwords (8 bytes): (total, e0), with total==e0,
-    immediately followed by the objects. This was empirically confirmed
-    against EXPTNL2.MAP -- the previously-used "header + 16 bytes" offset
-    (assuming 4 dwords for total/e0/e1/e2 always present) was WRONG and
-    produced garbage on the first several "objects" (proto=0, tile=0,
-    elev=-1). "header + 8 bytes" reads real objects starting immediately.
 
-    This function only finds the header's absolute offset (where `total`
-    lives) via the same total==e0 heuristic used previously -- it does NOT
-    assume the +8 vs +16 alignment; walk_map_objects() below handles that.
-    """
+def tile_data_bounds_all(data: bytes):
+    """Absolute offset just past the header, global/local vars and tile data."""
     num_global_vars = read_i32(data, 0x30)
     num_local_vars = read_i32(data, 0x20)
     flags = read_u32(data, 0x28)
-    elev_count = count_enabled_elevations(flags)
-    tile_data_end = 236 + num_global_vars * 4 + num_local_vars * 4 + elev_count * 10000 * 4
-    scan_start = tile_data_end + 8
-    scan_limit = min(len(data) - 16, scan_start + 400000)
-    for off in range(scan_start, scan_limit, 4):
-        total = read_u32(data, off)
-        e0 = read_u32(data, off + 4)
-        if total == e0 and 0 < total < 5000:
-            return off, tile_data_end
-    raise ValueError("Could not locate the objects-section header.")
+    return 236 + (num_global_vars + num_local_vars) * 4 + count_enabled_elevations(flags) * 10000 * 4
 
 
-# ── Record sizes by object type / subtype (verified via fodev.net + the ────
-# BIS mapper's own properts.cpp field tables; cross-checked with real bytes)
+def find_objects_header(data: bytes):
+    """
+    Return (objects_header_offset, tile_data_end). Computed EXACTLY, in the
+    engine's own read order (fallout2-ce mapLoad -> scriptLoadAll ->
+    objectLoadAll), no scanning:
+
+      header (236 bytes) + global vars + local vars + tile data
+      (10000 x 4 bytes per present elevation; flags bits 0x2/0x4/0x8 = absent)
+      scripts section: for each of 5 script types: int count; if count > 0,
+        ceil(count/16) extents, each = 16 script records + 8 bytes
+        (length, next). Record size comes from each record's own sid type:
+        Spatial 72, Timed 68, others 64.
+      objects section starts here (see walk_map_objects).
+
+    Verified 2026-12-01: walks all 155 master.dat maps plus the custom EXPTNL
+    maps, ARTEMPLE and the installer-patched KLADWTWN/MBASE34 to exactly EOF.
+    (The previous version scanned for a (total == elevation-0 count) pair,
+    which is wrong for any map with objects on elevations 1-2.)
+    """
+    tile_data_end = tile_data_bounds_all(data)
+    p = tile_data_end
+    for _ in range(SCRIPT_TYPE_COUNT):
+        count = read_i32(data, p)
+        p += 4
+        if count < 0 or count > 100000:
+            raise ValueError(f"Implausible script count {count} at offset {p - 4}.")
+        if count:
+            extents = count // 16 + (1 if count % 16 else 0)
+            for _ in range(extents):
+                for _ in range(16):
+                    sid_type = (read_u32(data, p) >> 24) & 0xFF
+                    p += SCRIPT_RECORD_SIZE.get(sid_type, 64)
+                p += 8
+    return p, tile_data_end
+
+
+# ── Record sizes by object type / subtype ───────────────────────────────────
+# fallout2-ce objectRead: 18 ints (72 bytes) common header, then
+# objectDataRead: inventory length/capacity/pointer (+72/+76/+80), then
+# critters 11 ints (128 total), everything else 1 int flags (88 total) plus
+# the subtype extras below. Verified against every master.dat map.
 
 TYPE_NAMES = {0: "item", 1: "critter", 2: "scenery", 3: "wall", 4: "tile", 5: "misc"}
 
-# Item subtype (proto offset 0x20) -> extra bytes beyond the 88-byte common
-# header. 0=Armor,1=Container,2=Drug,3=Weapon,4=Ammo,5=Misc,6=Key
+# Item subtype (proto offset 0x20) -> extra bytes beyond 88.
+# 0=Armor,1=Container,2=Drug,3=Weapon(ammo qty, ammo pid),4=Ammo(qty),5=Misc(charges),6=Key(code)
 ITEM_EXTRA = {0: 0, 1: 0, 2: 0, 3: 8, 4: 4, 5: 4, 6: 4}
-# Scenery subtype (proto offset 0x20) -> extra bytes.
-# 0=Door,1=Stairs,2=Elevator,3=LadderUp,4=LadderDown,5=Generic
-#
-# ALL scenery subtypes are 0 extra bytes (88 total) on disk, NOT the
-# per-subtype extras fodev.net's page claims (Door +4, Stairs/Elevator/
-# Ladder* +8). Empirically disproven twice while walking ARTEMPLE.MAP: a
-# real Door (proto 1359, subtype 0) and a real LadderDown (proto 141,
-# subtype 4) both only parse correctly -- i.e. the walk continues cleanly
-# into a recognizable, tile-ascending object immediately after -- when
-# treated as plain 88-byte records; fodev's sizes read garbage at the next
-# position and desync the whole walk. Whatever destination/lock-state data
-# these subtypes need apparently lives elsewhere (the object's attached
-# script, or the shared instance-flags field at offset 0x54/part of the
-# common 88-byte header) rather than in dedicated per-instance MAP-file
-# extra fields. Given 2/2 subtypes tested disagree with fodev in the same
-# direction, treat ALL non-Generic scenery subtypes the same way unless a
-# future map instance disproves it -- don't revert to fodev's table without
-# a fresh empirical check the way these two were checked (see git history /
-# mcp/docs/map-geometry.md for the trial-size method used).
-SCEN_EXTRA = {0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
+# Scenery subtype (proto offset 0x20) -> extra bytes beyond 88.
+# 0=Door(open flags),1=Stairs(tile+map),2=Elevator(type+level),3=LadderUp,4=LadderDown(map+tile),5=Generic
+# (An earlier version had all of these as 0 from two trial-and-error checks
+# on ARTEMPLE; those were made while the walk was already misaligned. The
+# values here are the ones that parse all 155 vanilla maps exactly.)
+SCEN_EXTRA = {0: 4, 1: 8, 2: 8, 3: 8, 4: 8, 5: 0}
+# Misc: exit grids (pid 0x05000010-0x05000017, fallout2-ce isExitGridPid) carry
+# map, tile, elevation, rotation (+16); every other misc object is 88.
+EXIT_GRID_FIRST, EXIT_GRID_LAST = 0x10, 0x17
 
 _proto_subtype_cache = {}
-
-# Proto file numbers not found in any available DAT (f2mod.dat/master.dat,
-# no rpu.dat present in this install), so their subtype can't be looked up
-# -- but the size was still determined empirically via the trial-size method
-# (see SCEN_EXTRA comment above) by checking which size lets the walk
-# continue into a recognizable next object. file_num -> total record size.
-ITEM_SIZE_OVERRIDE = {
-    534: 92,  # ARTEMPLE.MAP object -- proto missing from f2mod.dat/master.dat,
-              # empirically 88+4=92 (Ammo/Misc/Key-shaped, subtype unknown)
-}
-
-
 _lst_cache = {}
+
+
+def _read_source(src, internal_path: str):
+    """Read from a DAT file, or from a loose directory (e.g. <game>/data)."""
+    src = Path(src)
+    if src.is_dir():
+        f = src / internal_path.replace("\\", "/")
+        if f.exists():
+            return f.read_bytes()
+        # case-insensitive fallback (Windows is, but be explicit)
+        return None
+    return read_dat(src, internal_path)
+
+
+def default_sources(game_root):
+    """Same priority as the game: loose data\\ first, then f2mod.dat,
+    patch000.dat, master.dat."""
+    game_root = Path(game_root)
+    return [game_root / "data", game_root / "mods" / "f2mod.dat",
+            game_root / "patch000.dat", game_root / "master.dat"]
 
 
 def resolve_lst_filename(kind: str, position: int, dat_paths):
     """Resolve a MAP object's proto_pid to the actual .pro filename via the
     proto\\<kind>\\<kind>.lst file's 1-based LIST POSITION -- NOT the number
-    embedded in the filename. This is the same convention already verified
-    for critters.lst (Mutant Overlord had to be registered at list position
-    484 for the mapper to resolve it correctly) and it applies to items.lst
-    too: e.g. proto_pid 14 on a MAP object resolves to whatever filename
-    sits at items.lst line 14 (00000008.pro, "Explosive Rocket"), NOT to
-    00000014.pro. For most items position == filename number (masking the
-    distinction), but it provably differs for at least the low range --
-    confirmed by a real "assertion failed: pid != 0" mapper crash that only
-    cleared once Rocket Launcher/Explosive Rocket were written using their
-    items.lst position (13/14) instead of their filename number (7/8).
-    Always resolve through the list rather than assuming direct
-    correspondence -- it's correct in both cases and avoids this class of
-    bug for any other low-numbered proto encountered later.
-    """
+    embedded in the filename. The pid IS the list position (and the
+    internal PID at offset 0 of the .pro). For items the filename differs
+    from the pid only for lines 1-14 (e.g. pid 14 -> 00000008.pro,
+    "Explosive Rocket"; pid 3 -> 00000014.pro, Power Armor), checked against
+    all 531 master.dat item protos. Always resolve through the list.
+    dat_paths may include loose directories (see default_sources)."""
     key = (kind, tuple(str(p) for p in dat_paths))
     if key not in _lst_cache:
         raw = None
         for dp in dat_paths:
-            raw = read_dat(dp, f"proto\\{kind}\\{kind}.lst")
+            raw = _read_source(dp, f"proto\\{kind}\\{kind}.lst")
             if raw is not None:
                 break
         lines = []
@@ -174,21 +182,21 @@ def resolve_lst_filename(kind: str, position: int, dat_paths):
     lines = _lst_cache[key]
     if position < 1 or position > len(lines):
         return None
-    return lines[position - 1].strip()
+    entry = lines[position - 1].strip()
+    return entry.split()[0] if entry else None
 
 
 def get_proto_subtype(kind: str, file_num: int, dat_paths):
-    """kind: 'items' or 'scenery'. dat_paths: list of DAT files to try in order
-    (e.g. [f2mod.dat, master.dat]). file_num here is the MAP object's
+    """kind: 'items' or 'scenery'. file_num here is the MAP object's
     proto_pid value, i.e. the .lst list position (see resolve_lst_filename)."""
-    key = (kind, file_num)
+    key = (kind, file_num, tuple(str(p) for p in dat_paths))
     if key in _proto_subtype_cache:
         return _proto_subtype_cache[key]
     filename = resolve_lst_filename(kind, file_num, dat_paths)
     raw = None
     if filename:
         for dp in dat_paths:
-            raw = read_dat(dp, f"proto\\{kind}\\{filename}")
+            raw = _read_source(dp, f"proto\\{kind}\\{filename}")
             if raw is not None:
                 break
     st = struct.unpack_from(">I", raw, 32)[0] if raw and len(raw) >= 36 else None
@@ -208,11 +216,11 @@ def set_object_proto(data: bytearray, abs_off: int, kind: str, position: int, da
     A real, shipped bug came from patching proto_pid (+44) alone: frm_pid
     (+32) is a SEPARATE field that actually determines what art gets
     rendered (proto_pid only drives logical identity -- blocking, name,
-    script defaults). The mismatch is invisible to any check that only
-    reads back `proto` from walk_map_objects (which reads proto_pid), so a
-    "confirmed via data" claim can be dead wrong while looking right. See
-    the callout in map-format.md and the "frm_pid desync" entry in
-    debugging-facts.md for the full incident writeup.
+    script defaults). See the callout in map-format.md and the "frm_pid
+    desync" entry in debugging-facts.md for the full incident writeup.
+
+    NOTE: changing to a proto of a different subtype changes the record's
+    size (see ITEM_EXTRA/SCEN_EXTRA) -- this function does not resize.
 
     kind: one of 'items', 'critters', 'scenery', 'walls', 'misc'.
     position: the target proto's .lst LIST POSITION (see
@@ -229,7 +237,7 @@ def set_object_proto(data: bytearray, abs_off: int, kind: str, position: int, da
         raise ValueError(f"{kind} position {position} has no entry in {kind}.lst")
     raw = None
     for dp in dat_paths:
-        raw = read_dat(dp, f"proto\\{kind}\\{filename}")
+        raw = _read_source(dp, f"proto\\{kind}\\{filename}")
         if raw is not None:
             break
     if raw is None:
@@ -243,101 +251,98 @@ def set_object_proto(data: bytearray, abs_off: int, kind: str, position: int, da
 
 
 def record_size(data: bytes, abs_off: int, dat_paths):
-    """Return (size_in_bytes, ptype, proto_file_num) for the object record at
-    abs_off. size is None if the type/subtype can't be resolved (signals a
-    misaligned walk -- treat as fatal, don't guess)."""
+    """Return (size_in_bytes, ptype, proto_pos) for the object record at
+    abs_off (not counting its inventory). size is None if the type/subtype
+    can't be resolved (signals a misaligned walk or a missing proto -- treat
+    as fatal, don't guess)."""
     pidfield = read_u32(data, abs_off + 44)
     ptype = (pidfield >> 24) & 0xFF
     proto = pidfield & 0xFFFFFF
-    if ptype == 1:   # critter -- fixed size, no proto lookup needed
+    if ptype == 1:
         return 128, ptype, proto
-    if ptype == 3:   # wall -- fixed size, NO extra fields (verified: fodev
-                      # says "Wall: None" and this was confirmed by a clean
-                      # 307/307-object walk of EXPTNL2.MAP using size 88)
+    if ptype in (3, 4):
         return 88, ptype, proto
-    if ptype == 0:   # item
-        if proto in ITEM_SIZE_OVERRIDE:
-            return ITEM_SIZE_OVERRIDE[proto], ptype, proto
+    if ptype == 0:
         st = get_proto_subtype("items", proto, dat_paths)
-        return 88 + ITEM_EXTRA.get(st, 0), ptype, proto
-    if ptype == 2:   # scenery
+        return (None if st not in ITEM_EXTRA else 88 + ITEM_EXTRA[st]), ptype, proto
+    if ptype == 2:
         st = get_proto_subtype("scenery", proto, dat_paths)
-        return 88 + SCEN_EXTRA.get(st, 0), ptype, proto
-    if ptype == 5:   # misc -- everything except misc.lst positions 1 and 12
-                      # is an Exit Grid (104 bytes: +16 for map/tile/elev/rot);
-                      # verified against objset.cpp's own mapper logic AND
-                      # pro_misc.msg naming ("Rocket"=1, "Scroll Blocker"=12,
-                      # everything else literally named "Exit Grid").
-        return (88 if proto in (1, 12) else 104), ptype, proto
+        return (None if st not in SCEN_EXTRA else 88 + SCEN_EXTRA[st]), ptype, proto
+    if ptype == 5:
+        return (104 if EXIT_GRID_FIRST <= proto <= EXIT_GRID_LAST else 88), ptype, proto
     return None, ptype, proto
 
 
-def walk_map_objects(map_path, dat_paths=None):
+def walk_map_objects(map_path=None, dat_paths=None, data=None):
     """
-    Fully sequential, self-validating walk of a .MAP file's objects section.
-    Returns a list of dicts: {abs, idx, ptype, proto, tile, elev, inv_count,
-    size}. Raises AssertionError if the walk doesn't consume exactly the
-    file's own declared total_object_count, or doesn't land within a small
-    trailer of EOF (both are strong correctness signals -- don't trust a
-    walk that fails either check).
+    Exact, self-validating walk of a .MAP file's objects section, in the
+    engine's read order (fallout2-ce objectLoadAllInternal):
 
-    dat_paths: DAT files to search for item/scenery proto subtypes, in
-    priority order. Defaults to [<mapdir>/../../mods/f2mod.dat,
-    <mapdir>/../../master.dat] guessed from map_path's location; pass
-    explicitly for anything outside the standard F2Modding layout.
+      int total; then for each of the 3 elevations: int count, then `count`
+      top-level objects; each object is followed by its inventory:
+      inv_count x (int quantity, object record [+ its own inventory]).
+
+    Returns the TOP-LEVEL objects as dicts {abs, idx, ptype, proto, tile,
+    elev, inv_count, size, inventory}; `inventory` is a list of dicts
+    {abs, qty, ptype, proto, inv_count, size, inventory}. `elev` is the
+    elevation list the object is stored in (what the engine uses).
+    Raises AssertionError unless the per-elevation counts add up to the
+    declared total and the walk ends exactly at EOF.
+
+    map_path: a .MAP file; or pass `data` (bytes) directly.
+    dat_paths: proto sources in priority order; directories (loose data\\)
+    and DAT files both work. Default: default_sources(<game root guessed
+    from map_path: .../data/maps/X.MAP>).
     """
-    map_path = Path(map_path)
-    with open(map_path, "rb") as fh:
-        data = fh.read()
-
+    if data is None:
+        map_path = Path(map_path)
+        data = map_path.read_bytes()
     if dat_paths is None:
-        # F2Modding/Fallout 2/data/maps/X.MAP -> F2Modding/Fallout 2/
-        game_root = map_path.parent.parent.parent
-        dat_paths = [game_root / "mods" / "f2mod.dat", game_root / "master.dat"]
+        if map_path is None:
+            raise ValueError("dat_paths is required when only data is given")
+        dat_paths = default_sources(Path(map_path).parent.parent.parent)
 
     header_off, _tile_data_end = find_objects_header(data)
     total = read_u32(data, header_off)
-    p = header_off + 8  # see find_objects_header docstring -- NOT +16
+    p = header_off + 4
 
-    objs = []
-    n = 0
-    while n < total:
+    def read_object(p, depth):
         if p + 88 > len(data):
-            raise AssertionError(f"Ran off end of file at object {n} (abs={p})")
+            raise AssertionError(f"Ran off end of file at abs={p}")
         sz, ptype, proto = record_size(data, p, dat_paths)
         if sz is None:
-            raise AssertionError(f"Unresolvable object type {ptype} at object {n} (abs={p})")
-        tile = read_u32(data, p + 4)
-        elev = read_u32(data, p + 40)
-        inv_count = read_u32(data, p + 72)
-        objs.append(dict(abs=p, idx=n, ptype=ptype, proto=proto, tile=tile,
-                          elev=elev, inv_count=inv_count, size=sz))
+            raise AssertionError(f"Unresolvable object (type {ptype}, proto {proto}) at abs={p}"
+                                 f"{' inside an inventory' if depth else ''}")
+        rec = dict(abs=p, ptype=ptype, proto=proto, tile=read_u32(data, p + 4),
+                   inv_count=read_u32(data, p + 72), size=sz, inventory=[])
         p += sz
-        for _ in range(inv_count):
+        if rec["inv_count"] > 100000:
+            raise AssertionError(f"Implausible inventory count {rec['inv_count']} at abs={rec['abs']}")
+        for _ in range(rec["inv_count"]):
             if p + 4 > len(data):
-                raise AssertionError(f"Ran off end reading inventory of object {n}")
-            p += 4  # quantity
-            sub_sz, sub_ptype, _sub_proto = record_size(data, p, dat_paths)
-            if sub_sz is None:
-                raise AssertionError(f"Unresolvable inventory item type {sub_ptype} "
-                                      f"inside object {n} (abs={p})")
-            sub_inv = read_u32(data, p + 72)
-            p += sub_sz
-            for _ in range(sub_inv):  # nested inventory (rare, but per spec possible)
-                if p + 4 > len(data):
-                    raise AssertionError("Ran off end in nested inventory")
-                p += 4
-                sz2, pt2, _pr2 = record_size(data, p, dat_paths)
-                if sz2 is None:
-                    raise AssertionError(f"Unresolvable nested type {pt2} (abs={p})")
-                p += sz2
-        n += 1
+                raise AssertionError(f"Ran off end reading inventory of object at abs={rec['abs']}")
+            qty = read_u32(data, p)
+            p, sub = read_object(p + 4, depth + 1)
+            sub["qty"] = qty
+            rec["inventory"].append(sub)
+        return p, rec
 
-    if n != total:
-        raise AssertionError(f"Walked {n} objects but header declares total={total}")
-    if not (0 <= len(data) - p <= 16):
-        raise AssertionError(f"Walk ended {len(data)-p} bytes from EOF -- expected <=16 (trailer)")
+    objs = []
+    for elev in range(3):
+        count = read_u32(data, p)
+        p += 4
+        if count > total:
+            raise AssertionError(f"Elevation {elev} count {count} exceeds total {total} (abs={p - 4})")
+        for _ in range(count):
+            p, rec = read_object(p, 0)
+            rec["idx"] = len(objs)
+            rec["elev"] = elev
+            objs.append(rec)
 
+    if len(objs) != total:
+        raise AssertionError(f"Elevation counts add up to {len(objs)} but header declares total={total}")
+    if p != len(data):
+        raise AssertionError(f"Walk ended {len(data) - p} bytes from EOF -- expected exactly 0")
     return objs
 
 
